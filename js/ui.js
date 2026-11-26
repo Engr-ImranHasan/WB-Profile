@@ -72,14 +72,15 @@ window.UI = (function () {
      DATA PANELS — what the whole sheet is generated from
      ================================================================== */
   const COLS = [
-    { k: 'name', label: 'Stn', w: 54, kind: 'text', readOnly: true },
-    { k: 'gl', label: 'GL', w: 50, kind: 'num' },
-    { k: 'inv', label: 'Invert', w: 52, kind: 'num' },
-    { k: 'depth', label: 'Depth', w: 46, kind: 'num' },
-    { k: 'len', label: 'Length', w: 46, kind: 'num' },
-    { k: 'dia', label: 'Dia', w: 44, kind: 'text' },
-    { k: 'mat', label: 'Mat', w: 42, kind: 'text' },
-    { k: 'dist', label: 'Dist', w: 46, kind: 'num', auto: true }
+    { k: 'name', label: 'Stn', w: 52, kind: 'text', readOnly: true },
+    { k: 'gl', label: 'GL', w: 52, kind: 'num' },
+    { k: 'inv', label: 'Invert', w: 54, kind: 'num' },
+    { k: 'depth', label: 'Depth', w: 50, kind: 'num' },
+    { k: 'len', label: 'Length', w: 48, kind: 'num' },
+    { k: 'dia', label: 'Dia', w: 52, kind: 'text' },
+    { k: 'wall', label: 'Wall', w: 40, kind: 'num' },
+    { k: 'mat', label: 'Mat', w: 38, kind: 'text' },
+    { k: 'dist', label: 'Dist', w: 44, kind: 'num', auto: true }
   ];
 
   function buildDataPanels(host) {
@@ -99,7 +100,8 @@ window.UI = (function () {
     addBtn.textContent = '+ Row';
     addBtn.addEventListener('click', () => {
       const last = sd.rows[sd.rows.length - 1] || {};
-      sd.rows.push({ gl: last.gl, inv: last.inv, depth: '', len: 50, dia: last.dia || 'DN1200', mat: last.mat || 'GRP' });
+      sd.rows.push({ gl: last.gl, inv: last.inv, depth: '', len: 50,
+        dia: last.dia || 'DN1200', wall: last.wall || '', mat: last.mat || 'GRP' });
       commit(); buildSidebar();
     });
     const pasteBtn = document.createElement('button');
@@ -115,8 +117,9 @@ window.UI = (function () {
 
     const hint = document.createElement('p');
     hint.className = 'hint';
-    hint.textContent = 'Ground level, invert level, pipe length (+ optional depth / dia / material). ' +
-      'Depth, slope and the drawing itself are calculated automatically.';
+    hint.textContent = 'GL, Invert, Length, Dia (+ optional Wall, Depth, Material). ' +
+      'Cover Depth = GL − Invert − (Dia + 2 × Wall) is calculated automatically and ' +
+      'the pipe is drawn to scale from the same numbers.';
     sec.appendChild(hint);
 
     /* ---------- table ---------- */
@@ -158,6 +161,7 @@ window.UI = (function () {
         inp.setAttribute('inputmode', c.kind === 'num' ? 'decimal' : 'text');
         if (c.kind === 'num') inp.classList.add('num');
         if (c.k === 'depth') inp.placeholder = autoDepth(r, sd, i);
+        if (c.k === 'wall') inp.placeholder = '30';
         inp.addEventListener('input', () => {
           if (c.k === 'dist') {
             /* distance drives the previous pipe length */
@@ -165,7 +169,7 @@ window.UI = (function () {
             if (d !== null && i > 0) {
               const prev = window.GEOM.chainage(A.getSheetData(page.sheet), i - 1);
               r.len = +(d - prev).toFixed(1);
-              const lenInp = inp.parentNode.parentNode.children[4].querySelector('input');
+              const lenInp = inp.parentNode.parentNode.children[4].querySelector('input');  // Length
               if (lenInp) lenInp.value = r.len;
               A.save(); repaint();
             }
@@ -176,7 +180,9 @@ window.UI = (function () {
           if (c.k === 'depth') {
             const gl = window.GEOM.num(r.gl), d = window.GEOM.num(inp.value);
             if (gl !== null && d !== null) {
-              r.inv = +(gl - d).toFixed(3);
+              const wall = (window.GEOM.num(r.wall) === null ? 30 : window.GEOM.num(r.wall));
+              const od = (window.GEOM.diaMM(r.dia, 1200) + 2 * wall) / 1000;
+              r.inv = +(gl - d - od).toFixed(3);
               const invInp = inp.parentNode.parentNode.children[2].querySelector('input');
               if (invInp && invInp !== document.activeElement) invInp.value = r.inv;
             }
@@ -222,7 +228,7 @@ window.UI = (function () {
       addU.textContent = '+ utility';
       addU.addEventListener('click', () => {
         sd.utils = sd.utils || [];
-        sd.utils.push({ type: 'conn', text: 'dn300', station: stationNo(page.sheet, i), off: 0, level: null });
+        sd.utils.push({ type: 'conn', text: 'dn300', dia: '300', station: stationNo(page.sheet, i), off: 0, level: null });
         commit(); buildSidebar();
       });
       list.appendChild(addU);
@@ -258,7 +264,8 @@ window.UI = (function () {
     uh.className = 'hint';
     uh.textContent = 'Connection = a pipe crossing the main (drawn as a section). ' +
       'Type its dia, the station it is measured from and the distance; leave INVERT empty ' +
-      'and it is placed 1 m under the ground level automatically. ' +
+      'and it is placed 1.5 m under the ground level at that point automatically ' +
+      '(the line under each box shows exactly what the drawing will use). ' +
       'Label = plain call-out (air valve, washout, bridge name).';
     us.appendChild(uh);
     (sd.utils || []).forEach((u, j) => us.appendChild(utilEditor(u, sd, j, page.sheet)));
@@ -313,6 +320,25 @@ window.UI = (function () {
 
   /* one utility / connection row:
        type + name | dia (mm) | from WB | distance (m) | invert level        */
+  /* what the drawing will do with this utility (shown live in the panel) —
+     the automatic level comes from the GROUND LEVEL at that chainage, so the
+     sidebar, the drawing and the export can never disagree                 */
+  function utilInfo(u, sheetNum) {
+    const sd = A.getSheetData(sheetNum);
+    const rows0 = (sd && sd.rows) || [];
+    const nums = stationList(sheetNum, rows0.length);
+    const i = Math.max(0, nums.findIndex(n => String(n) === String(u.station)));
+    const g = window.GEOM.levelAtOff(rows0, i, u.off);
+    if (g === null) return 'GL unknown — type the station levels first';
+    const lv = window.GEOM.num(u.level);
+    const use = lv !== null ? lv : g - 1.5;
+    const dia = window.GEOM.diaMM(u.dia || u.text, 300);
+    const wall = (window.GEOM.num(u.wall) === null ? 30 : window.GEOM.num(u.wall)) * 2;
+    return 'GL ' + g.toFixed(3) + (lv !== null ? '  →  entered level ' : ' − 1.500  =  ') +
+      use.toFixed(3) + ' m' + (lv !== null ? '' : ' (auto)') +
+      ' · Ø' + dia + ' + ' + wall + ' mm wall';
+  }
+
   function utilEditor(u, sd, j, sheetNum) {
     const box = document.createElement('div');
     box.className = 'utilbox';
@@ -373,7 +399,7 @@ window.UI = (function () {
 
     const lvl = input({ value: u.level === null || u.level === undefined ? '' : u.level,
       placeholder: 'auto', class: 'num' }, v => { u.level = v === '' ? null : v; });
-    lvl.title = 'Invert level of the utility pipe (empty = 1 m under the ground level)';
+    lvl.title = 'Invert level of the utility pipe (empty = 1.5 m under the ground level there)';
     const fl = field('INVERT', lvl);
     fl.style.flex = '0 0 62px';
 
@@ -383,13 +409,33 @@ window.UI = (function () {
     row2.appendChild(del);
     box.appendChild(row2);
 
+    /* ---- row 3: wall + what the drawing will actually do ---- */
+    const row3 = document.createElement('div');
+    row3.className = 'urow';
+    const uwall = input({ value: u.wall === undefined || u.wall === null ? '' : u.wall,
+      placeholder: '30', class: 'num' }, v => { u.wall = v === '' ? null : v; });
+    uwall.title = 'Wall thickness in mm (default 30)';
+    const fw = document.createElement('div');
+    fw.className = 'ufield';
+    const lw = document.createElement('label'); lw.textContent = 'WALL (mm)';
+    fw.appendChild(lw); fw.appendChild(uwall); fw.style.flex = '0 0 74px';
+    row3.appendChild(fw);
+    const info = document.createElement('div');
+    info.className = 'uinfo';
+    info.textContent = utilInfo(u, sheetNum);
+    row3.appendChild(info);
+    box.appendChild(row3);
+    const refreshInfo = () => { info.textContent = utilInfo(u, sheetNum); };
+    [tag, dia, off, lvl, uwall].forEach(el => el.addEventListener('input', refreshInfo));
+    stSel.addEventListener('change', refreshInfo);
+
     /* auto value hint: what the drawing will use when the level is empty */
     if (u.type !== 'label' && (u.level === null || u.level === undefined || u.level === '')) {
       const sd2 = A.getSheetData(sheetNum);
       const rowsArr = (sd2 && sd2.rows) || [];
       const idx = rowsArr.findIndex((r, i) => stationNo(sheetNum, i) === Number(u.station));
       const gl = idx >= 0 ? window.GEOM.num(rowsArr[idx].gl) : null;
-      if (gl !== null) lvl.placeholder = (gl - 1).toFixed(3);
+      if (gl !== null) lvl.placeholder = (gl - 1.5).toFixed(3);
     }
     return box;
   }

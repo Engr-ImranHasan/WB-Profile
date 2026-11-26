@@ -115,7 +115,7 @@ body {
 /* ------------------------------------------------------------ layout */
 #layout {
   display: grid;
-  grid-template-columns: 452px 1fr;
+  grid-template-columns: 486px 1fr;
   height: calc(100dvh - 59px);
 }
 #sidebar {
@@ -274,7 +274,7 @@ table.data input {
   padding: 4px 4px; font-size: 11px; border-radius: 5px; min-width: 0; width: 100%;
   font-variant-numeric: tabular-nums;
 }
-table.data { table-layout: fixed; min-width: 404px; }
+table.data { table-layout: fixed; min-width: 0; }
 table.data th { overflow: hidden; }
 table.data td { overflow: visible; }
 tr.utils td { overflow: visible; }
@@ -301,6 +301,12 @@ tr.utils td { padding: 0 2px 4px; }
 .ufield input, .ufield select { width: 100%; font-size: 11.5px; padding: 4px 5px; }
 .ufield input::placeholder { font-size: 10px; color: #a9b6c8; }
 .urow:last-child { margin-bottom: 0; }
+table.data input, table.data select { font-size: 10.5px; padding: 4px 2px; }
+table.data th { font-size: 8px; letter-spacing: .02em; }
+.uinfo {
+  flex: 1 1 auto; align-self: flex-end; padding: 0 2px 3px;
+  font: 400 10px/1.35 var(--font); color: #5b6b80;
+}
 .urow input, .urow select { font-size: 11.5px; padding: 4px 5px; }
 .urow .grow { flex: 1; }
 .urow select { max-width: 104px; }

@@ -76,17 +76,25 @@ The first panel on every sheet tab is **Input data — this sheet**.
   | **DIST (m)** | distance along the main from that station (+ forward, − backward) — the placement |
   | **INVERT** | leave blank ⇒ calculated automatically as *Ground Level at that point − 1.000 m* (the placeholder shows the value that will be used); type a number to override |
 
-  The utility is always hung **below the ground line** (the level is derived from the ground
-  level, never typed by hand in normal use) and is nudged sideways when it would sit on a
-  station mast or on another stub — so the level and the placement are both automatic.
+  The utility sits **exactly at that chainage** (the offset is interpolated along the reach
+  in metres, not snapped to the nearest station) and hangs **below the ground line** — the
+  level is derived from GL there (default GL − 1.500 m). The circle radius comes from the
+  utility's own DIA + wall, two crossings that would touch are stacked vertically, and the
+  name / level are placed in the first free spot around the circle. A grey line under each
+  utility box repeats the arithmetic, e.g. *GL 6.448 − 1.500 = 4.948 m (auto) · Ø110 + 60 mm wall*.
 
-* **Diameter drives the pipe.** The red band thickness now follows the diameter of every reach:
-  `size = max(3, min(20, 3 + (mm − 100) × 0.0095))` → ≈3 pt at Ø110, ≈4.9 at Ø300,
-  ≈7.8 at Ø600, ≈13.5 at Ø1200, ≈19.2 at Ø1800. Read it as a schematic section: a DN1800 main is drawn
-  visibly heavier than a DN300 connection, without turning the band into a slab.
-  When one sheet carries **more than one diameter**, a **DIAMETER SCHEDULE** box appears in the
+* **The pipe is drawn to scale from its diameter + wall.** The band thickness is
+  `(dia + 2 × wall) × 28.35 pt/m` — i.e. exactly the sheet's vertical scale (V 1:100,
+  1 m = 28.35 pt) — so DN1200 with a 30 mm wall is 1.26 m = 35.7 pt thick and DN300 is
+  0.36 m = 10.2 pt thick. **Wall** is a per-row column (blank = 30 mm) and the same wall
+  is used for the utility circles.
+* **Cover depth = GL − Invert − (Dia + 2 × wall).** The *Depth* column (and the value
+  table, the summary and the utility level) all use it: sheet 1, GL 6.222 / IL 3.100 with
+  DN1200 + 30 mm wall → 6.222 − 3.100 − 1.260 = **1.862 m** (the plain GL−IL is 3.122 m).
+  Type a depth to override — the invert is then recalculated from the same formula.
+* When one sheet carries **more than one diameter**, a **DIAMETER SCHEDULE** box appears in the
   free area just above the SUMMARY box: `WB-9 – WB-12 | DN1200 | 1200 | ▬` (with a thickness
-  swatch in the real scale). Sheets with a single diameter skip the box.
+  swatch). Sheets with a single diameter skip the box.
 * Untick **Auto-generate the profile from this data** to see the untouched original PDF sheet
   again (per drawing, not per sheet — untick it for all of them).
 

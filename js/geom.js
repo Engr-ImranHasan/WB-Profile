@@ -27,9 +27,28 @@ window.GEOM = (function () {
     return isFinite(n) ? n : null;
   }
 
+  /* ---- pipe wall: every diameter carries 30 mm of wall by default -------- */
+  const WALL_MM = 30;
+  function wallMM(r) {
+    const w = num(r && r.wall);
+    return w === null ? WALL_MM : w;
+  }
+  /* outside diameter of the main pipe, in metres (used for the cover depth) */
+  function outerM(r) {
+    if (!r) return 0;
+    return (diaMM(r.dia, 1200) + 2 * wallMM(r)) / 1000;
+  }
+  /* Cover depth = GL − Invert − (Dia + 2 × wall).
+     e.g. GL 6.222, IL 3.100, DN1200 + 30 mm wall → 6.222 − 3.100 − 1.260 = 1.862 m.
+     A hand-typed depth still wins (it then re-computes the invert).          */
   function depthOf(r) {
     const d = num(r.depth);
     if (d !== null) return d;
+    const gl = num(r.gl), inv = num(r.inv);
+    return (gl !== null && inv !== null) ? gl - inv - outerM(r) : null;
+  }
+  /* true pipe depth (no reduction) — used for the summary line "Pipe depth"  */
+  function glInvOf(r) {
     const gl = num(r.gl), inv = num(r.inv);
     return (gl !== null && inv !== null) ? gl - inv : null;
   }
@@ -40,6 +59,31 @@ window.GEOM = (function () {
     if (!nums.length) return dflt === undefined ? 1200 : dflt;
     return Math.max.apply(null, nums);         // "2x1HDPEØ110" -> 110
   }
+  /* ground level at (station index + offset in m), ignoring the drawing:
+     used by the sidebar to show the automatic utility level before rendering */
+  function levelAtOff(rows, i, off) {
+    if (!rows || !rows.length) return null;
+    let j = Math.min(Math.max(0, i), rows.length - 1);
+    let rest = num(off) || 0;
+    for (let guard = 0; guard < 64; guard++) {
+      const L = num(rows[j] && rows[j].len) || 0;
+      if (rest > L && j < rows.length - 1) { rest -= L; j += 1; continue; }
+      break;
+    }
+    for (let guard = 0; guard < 64; guard++) {
+      if (rest >= 0 || j <= 0) break;
+      j -= 1;
+      rest += num(rows[j] && rows[j].len) || 0;
+    }
+    const a = num(rows[j] && rows[j].gl);
+    const b = num(rows[j + 1] && rows[j + 1].gl);
+    const L = num(rows[j] && rows[j].len) || 0;
+    if (a === null) return null;
+    if (b === null || !L) return a;
+    const u = Math.min(1, Math.max(0, rest / L));
+    return a + (b - a) * u;
+  }
+
   function slopeOf(r, next) {
     const s = num(r.slope);
     if (s !== null) return s;
@@ -211,14 +255,22 @@ window.GEOM = (function () {
     const cols = [plotLeft];
     gaps.forEach(g => cols.push(cols[cols.length - 1] + g * kk));
     const pxPerM = avail / totalM;
-    /* diameter (mm) -> drawn size in points.  The band is NOT to scale (a real
-       DN1200 would be 70 pt thick); it is a gentle, monotonic scale so that a
-       bigger pipe is clearly drawn bigger and a smaller one smaller          */
-    const sizeOf = (diaStr, dflt) => {
-      const mm = diaMM(diaStr, dflt);
-      return Math.max(3, Math.min(20, 3 + (mm - 100) * 0.0095));
+    const ptPerM = (plotBottom - plotTop) / (vmax - vmin);   // 1 m on paper
+    /* the band is DRAWN TO SCALE: outside dia (dia + 2 × wall) × the vertical
+       scale of the plot, so a DN1200 + 30 mm wall really is 1.26 m thick on
+       paper and a DN300 is only 0.36 m thick                            */
+    const sizeOf = (diaStr, dflt, wall) => {
+      const mm = diaMM(diaStr, dflt) + 2 * (num(wall) === null ? WALL_MM : num(wall));
+      /* true vertical scale of the sheet (V 1:100): 1 m = 28.35 pt, so the
+         band is exactly as thick as the pipe would be at 1:100             */
+      return Math.max(2.6, Math.min(48, (mm / 1000) * 28.35));
     };
-    const radOf = (diaStr, dflt) => sizeOf(diaStr, dflt) / 2;
+    /* utilities are schematic: about a quarter of the plotting scale, so a
+       crossing DN1800 reads big without swamping the profile               */
+    const radOf = (diaStr, dflt, wall) => {
+      const od = (diaMM(diaStr, dflt) + 2 * (num(wall) === null ? WALL_MM : num(wall))) / 1000;
+      return Math.max(3.6, Math.min(16, od * ptPerM * 0.28));
+    };
     /* caption / legend text: the diameters actually used on this sheet */
     const diaList = (() => {
       const out = [];
@@ -279,7 +331,7 @@ window.GEOM = (function () {
       rows.forEach((r, i) => {
         const inv = num(r.inv);
         if (inv === null) return;
-        const dy = sizeOf(r.dia, 1200);
+        const dy = sizeOf(r.dia, 1200, r.wall);
         crown.push([cols[i], yFor(inv)]);
         soffit.push([cols[i], yFor(inv) - dy]);
       });
@@ -290,6 +342,7 @@ window.GEOM = (function () {
         LINE('red', crown[crown.length - 1][0], crown[crown.length - 1][1],
           soffit[soffit.length - 1][0], soffit[soffit.length - 1][1]);
       }
+      var dyMaxBand = rows.reduce((m, r) => Math.max(m, sizeOf(r.dia, 1200, r.wall)), 0);
       /* invert tags: parked on the flattest spot of each reach (a steeply rising
          pipe must not slice through the number) and dropped when neighbours
          crowd (short reaches all on one level).                               */
@@ -306,7 +359,7 @@ window.GEOM = (function () {
         if (inv === null) return;
         const s2 = f3(inv), w = tw(s2, 8.4);
         const x = xsTag(i);
-        const yTag = yFor(inv) - sizeOf(r.dia, 1200) - 6;      // clear of the band
+        const yTag = yFor(inv) - sizeOf(r.dia, 1200, r.wall) - 6;   // clear of the band
         /* to the right of the marker, flipping left near the plot edge */
         let left = (x + 4 + w > plotRight - 2) ? x - w - 4 : x + 4;
         if (left < lastRight + 7) {
@@ -321,7 +374,6 @@ window.GEOM = (function () {
 
     /* ================================================ utilities */
     const LABEL_SZ = 8.4;
-    const stubXs = [];
     const callouts = [];
 
     /* ground level interpolated anywhere along the chainage */
@@ -339,58 +391,115 @@ window.GEOM = (function () {
       return num(rows[rows.length - 1].gl);
     };
 
-    utils.forEach(u => {
-      /* which station is the utility referenced to (falls back to the first) */
+    /* --- order of work: first every utility gets its exact chainage position,
+       then the levels are solved so that nothing overlaps (a crossing pipe can
+       never be pushed sideways without showing that it moved)                */
+    const place = x => Math.min(Math.max(x, plotLeft + 6), plotRight - 6);
+    /* x of a chainage offset: interpolated ON the station grid (a 10 m reach is
+       15–45 pt wide, so rounding to the nearest station would move a utility by
+       several metres) — the same grid the depth takes its length from         */
+    const xOfOff = (i, off) => {
+      if (num(off) === null) return cols[i];
+      const seg = num(rows[i].len);                  // length of THIS reach
+      if (!seg) return cols[i];
+      let j = i;
+      let rest = num(off);
+      while (rest < 0 && j > 0) { j -= 1; const p = num(rows[j].len); if (!p) break; rest += p; }
+      while (rows[j].len && rest > num(rows[j].len) && j < rows.length - 1) { rest -= num(rows[j].len); j += 1; }
+      const span = cols[j + 1] !== undefined ? (cols[j + 1] - cols[j]) : (cols[j] - cols[j - 1]);
+      const L = num(rows[j].len) || 1;
+      return cols[j] + (rest / L) * span;
+    };
+    const items = utils.map(u => {
       const i = Math.min(rows.length - 1, Math.max(0, stIdx(Number(u.station))));
-      const px = cols[i] + (num(u.off) || 0) * pxPerM;
-      const xIn = Math.min(Math.max(px, plotLeft + 8), plotRight - 8);
+      return { u: u, x: place(xOfOff(i, u.off)) };
+    });
+    /* call-outs (air valve, washout, bridge) are placed first: they live above */
+    items.filter(it => it.u.type === 'label').forEach(it => {
+      callouts.push({ x: it.x, text: it.u.text });
+    });
 
-      if (u.type === 'label') { callouts.push({ x: xIn, text: u.text }); return; }
+    const taken = [];                     // [x0, y0, x1, y1] of the drawn pipes
+    const clash = (x, y, R) => taken.some(b =>
+      Math.abs(x - (b[0] + b[2]) / 2) < (R + (b[2] - b[0]) / 2) + 3 &&
+      Math.abs(y - (b[1] + b[3]) / 2) < (R + (b[3] - b[1]) / 2) + 5);
 
-      /* keep clear of masts and of other utility pipes */
-      let x = xIn;
-      for (let guard = 0; guard < 16; guard++) {
-        const nearMast = cols.some(cx => Math.abs(cx - x) < 14);
-        const nearStub = stubXs.some(px2 => Math.abs(px2 - x) < 20);
-        if (!nearMast && !nearStub) break;
-        x += 19;
-      }
-      x = Math.min(x, plotRight - 22);
-      stubXs.push(x);
+    const pipes = items.filter(it => it.u.type !== 'label')
+      .sort((a, b) => diaMM(b.u.dia || b.u.text, 300) - diaMM(a.u.dia || a.u.text, 300));
+    pipes.forEach(it => {
+      const u = it.u, x = it.x;
 
       /* --- vertical placement: always measured from the ground level above --- */
       const glv = glAt(x);
       const yTop = glv !== null ? yFor(glv) : plotTop;
-      const R = radOf(u.dia || u.text, 300);                   // radius from the pipe dia
+      const R = radOf(u.dia || u.text, 300, u.wall);            // radius from the pipe dia
       const lvl = num(u.level);
-      const autoLvl = glv !== null ? glv - 1.0 : null;         // default: 1 m below GL
+      const autoLvl = glv !== null ? glv - 1.5 : null;         // default: 1.5 m below GL
       const useLvl = lvl !== null ? lvl : autoLvl;
       const yC = useLvl !== null ? yFor(useLvl) : yTop + 26;
+      const yMin = yTop + R + 6;                    // never above the ground line
       const yMax = plotBottom - R - 4;
-      const sy = Math.max(yTop + R + 8, Math.min(yC, yMax));
-
-      if (sy - R > yTop + 2) LINE('frame', x, yTop, x, sy - R); // connector from GL
+      let sy = Math.min(Math.max(yC, yMin), yMax);
+      /* same level in the same valley?  step down so both stay readable */
+      for (let g = 0; g < 8 && clash(x, sy, R); g++) sy = Math.min(sy + 2 * R + 6, yMax);
+      taken.push([x - R, sy - R, x + R, sy + R]);
 
       /* --- utility pipe, drawn as a section: outer wall + bore --- */
       POLY('fig', arcPts(x, sy, R, 0, Math.PI * 2, 18), true);
       POLY('line', arcPts(x, sy, R * 0.55, 0, Math.PI * 2, 14), true);
-      /* depth of cover, silently derived — the sheet stays clean */
-      reserve([x - R, sy - R, x + R, sy + R]);
+      /* every circle is reserved now, so the names placed in pass 2 avoid
+         both their own pipe and every neighbouring crossing                 */
+      reserve([x - R - 1, sy - R - 1, x + R + 1, sy + R + 1]);
 
-      /* label hangs below the pipe, reading bottom-up */
-      const wLab = tw(u.text, 8.2) + 3;
-      let yEnd = sy + R + wLab + 9;
-      const lx = x + R + 4;
-      for (let g2 = 0; g2 < 8; g2++) {
-        const box = [lx, yEnd - wLab, lx + 8.6, yEnd];
-        if (!hits(box)) { reserve(box); break; }
-        yEnd += 20;
+      it.sy = sy; it.R = R; it.useLvl = useLvl;
+    });
+
+    /* ---- second pass: the names and levels, now that every circle is fixed -- */
+    pipes.forEach(it => {
+      const u = it.u, x = it.x, sy = it.sy, R = it.R, useLvl = it.useLvl;
+      const lvTxt = useLvl !== null ? f3(useLvl) : null;
+      if (lvTxt !== null) {
+        const wv = tw(lvTxt, 7.2);
+        const spots = [[x - R - 4, sy + 3, 'right'], [x - R - 4, sy - 6, 'right'],
+          [x + R + 4, sy + 3, 'left'], [x - R - 4, sy + 12, 'right']];
+        let okv = false;
+        for (let k = 0; k < spots.length && !okv; k++) {
+          const lx = spots[k][0], al = spots[k][2], yl = spots[k][1];
+          const x0 = al === 'right' ? lx - wv : lx;
+          const box = [x0 - 1, yl - 6, x0 + wv + 1, yl + 3];
+          if (hits(box)) continue;
+          reserve(box);
+          txt(lx, yl, lvTxt, { size: 7.2, align: al, color: '#3a3a3a' });
+          okv = true;
+        }
+        if (!okv) txt(x - R - 4, sy + 3, lvTxt, { size: 7.2, align: 'right', color: '#3a3a3a' });
       }
-      vcell(lx, yEnd + 4, u.text, { size: 8.2, weight: 'bold' });
-      if (useLvl !== null) {
-        const lvTxt = f3(useLvl);
-        txt(x - R - 4, sy, lvTxt, { size: 7.4, align: 'right' });
-        reserve([x - R - 4 - tw(lvTxt, 7.4), sy - 7, x - R - 4, sy + 2]);
+      const wLab = tw(u.text, 7.8) + 2;
+      const cands = [
+        [x + R + 5, sy - 3, 'left'],
+        [x + R + 5, sy + 10, 'left'],
+        [x + R + 5, sy + 23, 'left'],
+        [x + R + 5, sy - 16, 'left'],
+        [x - R - 5, sy - 3, 'right'],
+        [x - R - 5, sy + 10, 'right'],
+        [x - R - 5, sy + 23, 'right']
+      ];
+      let done = false;
+      for (let ci = 0; ci < cands.length && !done; ci++) {
+        let lx = cands[ci][0], al = cands[ci][2], yl = cands[ci][1];
+        if (al === 'left' && lx + wLab > plotRight - 2) { lx = x - R - 5; al = 'right'; }
+        if (al === 'right' && lx - wLab < plotLeft + 2) continue;
+        const x0 = al === 'right' ? lx - wLab : lx;
+        const box = [x0, yl - 7.5, x0 + wLab, yl + 2.5];
+        if (hits(box)) continue;
+        reserve(box);
+        txt(lx, yl, u.text, { size: 7.8, weight: 'bold', align: al });
+        done = true;
+      }
+      if (!done) {
+        const lx = (x + R + 5 + wLab > plotRight - 2) ? x - R - 5 : x + R + 5;
+        const al = lx < x ? 'right' : 'left';
+        txt(lx, sy - 3, u.text, { size: 7.8, weight: 'bold', align: al });
       }
     });
 
@@ -429,14 +538,25 @@ window.GEOM = (function () {
     /* the notes strip (legend + summary) is placed once and reused */
     const invsAll0 = rows.map(r => num(r.inv)).filter(v => v !== null);
     const bandLow0 = invsAll0.length
-      ? yFor(Math.min.apply(null, invsAll0) - diaMM(rows[0].dia) / 1000) : plotTop + 80;
-    const notesY = Math.min(plotBottom - 104, Math.max(bandLow0 + 34, plotTop + 130));
-    const notesH = 84;
+      ? yFor(Math.min.apply(null, invsAll0) - outerM(rows[0])) : plotTop + 80;
+    const notesH = 114;                                  // legend + 8 summary lines
+    /* keep the notes in the empty part of the plot: under the pipe when there is
+       room, otherwise just under the ground line — never on the pipe band     */
+    const yGlLow = rows.reduce((m, r) => {
+      const g = num(r.gl);
+      return g === null ? m : Math.max(m, yFor(g));
+    }, plotTop);
+    const want = Math.max(bandLow0 + 34, yGlLow + 26);
+    const notesY = Math.min(plotBottom - notesH - 20, Math.max(want, plotTop + 130));
+    /* not enough free height under the pipe?  leave the space empty rather than
+       printing the legend on top of the main pipe band                          */
+    const notesFit = (want + notesH) < (plotBottom - 8);
 
     /* ================================================ legend + data summary
        the band under the pipe is free: fill it with the legend (left) and a
        short data summary (right) instead of leaving the sheet empty          */
     (function notes() {
+      if (!notesFit) return;
       const by = notesY, bh = notesH;
 
       /* ---------- legend (left) ---------- */
@@ -468,12 +588,14 @@ window.GEOM = (function () {
       txt(c2, r3 + 3, 'V 1:100   H 1:1000', { size: 7.8 });
 
       /* ---------- data summary (right) ---------- */
-      const gls = [], invs = [], dps = [];
+      const gls = [], invs = [], dps = [], gis = [], wa = [], od = [];
       rows.forEach(r => {
         const g = num(r.gl), iv = num(r.inv), d = depthOf(r);
         if (g !== null) gls.push(g);
         if (iv !== null) invs.push(iv);
         if (d !== null) dps.push(d);
+        if (g !== null && iv !== null) gis.push(g - iv);
+        wa.push(wallMM(r) / 1000); od.push(outerM(r));
       });
       const mn = a => a.length ? Math.min.apply(null, a) : null;
       const mx = a => a.length ? Math.max.apply(null, a) : null;
@@ -490,7 +612,12 @@ window.GEOM = (function () {
         ['Total length', f1(totL) + ' m'],
         ['Ground level', f3(mn(gls)) + ' … ' + f3(mx(gls)) + ' m'],
         ['Invert level', f3(mn(invs)) + ' … ' + f3(mx(invs)) + ' m'],
-        ['Cover depth', f3(mn(dps)) + ' … ' + f3(mx(dps)) + ' m']
+        ['Pipe depth (GL-Invert)', f3(mn(gis)) + ' … ' + f3(mx(gis)) + ' m'],
+        ['Cover depth', f3(mn(dps)) + ' … ' + f3(mx(dps)) + ' m'],
+        ['Wall / outside Ø', (mn(wa) === mx(wa) ? String(Math.round(mn(wa) * 1000)) :
+          Math.round(mn(wa) * 1000) + '…' + Math.round(mx(wa) * 1000)) + ' mm   Ø' +
+          (mn(od) === mx(od) ? String(Math.round(mn(od) * 1000)) :
+            Math.round(mn(od) * 1000) + '…' + Math.round(mx(od) * 1000))]
       ];
       items.forEach((it, i) => {
         const yy = by + 32 + i * 12.5;
@@ -514,10 +641,13 @@ window.GEOM = (function () {
         if (last && last.dia === d) { last.to = to; last.len += len; last.key += key; }
         else items.push({ from: from, to: to, dia: d, len: len, key: key });
       });
+      /* widths are the DRAWN thickness (scale rule: 1 m = H 1000 → 0.5 pt)  */
+      const swatchPt = mm => Math.max(2, Math.min(46, mm / 2000));
       if (items.length < 2) return;                      // one diameter: no need
 
       const bw = 300, bh = 20 + items.length * 11.5;
       const bx = plotRight - bw;
+      if (!notesFit) return;
       const by = notesY - bh - 12;                        // directly above SUMMARY
       if (by < plotTop + 60) return;                       // no room, skip
       LINE('line', bx, by, bx + bw, by);
@@ -532,9 +662,10 @@ window.GEOM = (function () {
         txt(bx + 12, y, 'WB-' + it.from + ' – WB-' + it.to, { size: 7.6, color: '#555555' });
         txt(bx + 132, y, it.dia, { size: 7.8, weight: 'bold' });
         txt(bx + bw - 12, y, String(Math.round(dia)), { size: 7.6, align: 'right' });
-        /* little swatch showing the drawn thickness */
-        LINE('red', bx + 200, y - 2 - sizeOf(dia) / 2, bx + 232, y - 2 - sizeOf(dia) / 2);
-        LINE('red', bx + 200, y - 2 + sizeOf(dia) / 2, bx + 232, y - 2 + sizeOf(dia) / 2);
+        /* little swatch showing the drawn thickness (same scale as the band) */
+        const th = swatchPt(dia + 60);
+        LINE('red', bx + 200, y - 4 - th / 2, bx + 232, y - 4 - th / 2);
+        LINE('red', bx + 200, y - 4 + th / 2, bx + 232, y - 4 + th / 2);
       });
     })();
 
@@ -624,5 +755,6 @@ window.GEOM = (function () {
     return out;
   }
 
-  return { build, chainage, num, depthOf, slopeOf, f3, f1, diaMM, REGEN };
+  return { build, chainage, num, depthOf, slopeOf, f3, f1, diaMM, REGEN,
+           levelAtOff: levelAtOff, outerM: outerM, wallMM: wallMM };
 })();

@@ -56,14 +56,14 @@ window.APP = (function () {
         gl: st.gl, inv: st.inv,
         len: sd.lengths[i] !== undefined ? sd.lengths[i] : '',
         dia: sd.diaText || ('DN' + Math.round((sd.rows && sd.rows.dia ? sd.rows.dia / 100 : 600) * 10) * 10),
-        mat: 'GRP', depth: ''
+        wall: '', mat: 'GRP', depth: ''
       }));
       sheetsData[num] = {
         rows: rows,
         utils: (sd.utils || []).map(u => ({
           type: u.type, text: u.text, station: u.station,
           dia: u.dia === null || u.dia === undefined ? null : u.dia,
-          off: u.off, level: u.level
+          wall: '', off: u.off, level: u.level
         }))
       };
     });
