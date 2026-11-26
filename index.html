@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WB Section — Profile Drawing Editor</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header id="topbar">
+  <div class="brand">
+    <span class="logo">WB</span>
+    <div>
+      <strong>Profile Drawing Editor</strong>
+      <small>Trunk Main — Section WB &middot; DWASA WD2</small>
+    </div>
+  </div>
+
+  <div id="tabs" role="tablist" aria-label="Sheets"></div>
+
+  <div class="actions">
+    <span id="sheetLabel" class="pill"></span>
+    <button class="btn primary" id="btnPdf" title="Export the edited drawing as a vector PDF">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 2h9l5 5v15H6z" opacity=".25"/><path d="M6 2h9l5 5v15H6zm9 1.5V8h4.5z"/></svg>
+      PDF
+    </button>
+    <div class="split">
+      <button class="btn" id="btnDxf" title="Export the current sheet as an editable DXF (R12)">DXF</button>
+      <button class="btn caret" id="btnDxfMore" aria-haspopup="true" title="DXF options">&#9662;</button>
+      <div class="menu-list" id="dxfMenu" hidden>
+        <button data-sheet="current">This sheet (DXF)</button>
+        <button data-sheet="all">All 8 sheets (one DXF)</button>
+      </div>
+    </div>
+    <div class="menu">
+      <button class="btn icon" id="btnMore" aria-haspopup="true" aria-expanded="false">&#8942;</button>
+      <div class="menu-list" id="moreMenu" hidden>
+        <button data-act="save">Save JSON copy</button>
+        <button data-act="load">Load JSON…</button>
+        <button data-act="reset">Reset to original PDF</button>
+      </div>
+    </div>
+    <input type="file" id="fileInput" accept="application/json,.json" hidden>
+  </div>
+</header>
+
+<main id="layout">
+  <aside id="sidebar">
+    <div id="panels"></div>
+  </aside>
+
+  <section id="stagewrap">
+    <div id="stage">
+      <svg id="sheet" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"></svg>
+    </div>
+    <div id="zoombar">
+      <button id="prevSheet" class="btn icon" title="Previous sheet (PgUp)">&#8249;</button>
+      <button id="nextSheet" class="btn icon" title="Next sheet (PgDn)">&#8250;</button>
+      <span class="sep"></span>
+      <button id="zoomOut" class="btn icon" title="Zoom out">&minus;</button>
+      <span id="zoomLabel">100%</span>
+      <button id="zoomIn" class="btn icon" title="Zoom in">+</button>
+      <button id="zoomFit" class="btn ghost small">Fit</button>
+      <button id="zoom100" class="btn ghost small">1:1</button>
+    </div>
+  </section>
+</main>
+
+<div id="pasteDlg" hidden>
+  <div class="dlg">
+    <h3>Paste rows from Excel</h3>
+    <p class="hint">One station per line: <b>GL&nbsp;&nbsp;Invert&nbsp;&nbsp;Depth(optional)&nbsp;&nbsp;Length</b>. Tab, comma or space separated. A header line is ignored.</p>
+    <textarea rows="8" placeholder="6.652&#9;3.100&#9;&#9;50.9
+6.436&#9;3.038&#9;&#9;14.1"></textarea>
+    <div class="dlg-actions">
+      <button class="btn ghost cancel">Cancel</button>
+      <button class="btn primary ok">Replace rows</button>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+<div id="loading"><div class="spinner"></div><p>Rendering drawing…</p></div>
+
+<script src="vendor/jspdf.umd.min.js"></script>
+<script src="js/data.js"></script>
+<script src="js/seed.js"></script>
+<script src="js/core.js"></script>
+<script src="js/geom.js"></script>
+<script src="js/render.js"></script>
+<script src="js/exporter.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
