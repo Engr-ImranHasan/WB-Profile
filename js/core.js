@@ -34,6 +34,9 @@ window.APP = (function () {
 
   /* ---------------- default document (built from the original PDF) ---------- */
   function buildDefaultDoc() {
+    if (!DATA || !DATA.pages || !DATA.pages.length || !SEED) {
+      throw new Error('drawing data missing — js/data.js / js/seed.js not loaded');
+    }
     const pi = pageIndexForSheet(1);
     const d = DATA.pages[pi].defaults;
     const sheets = {};
@@ -109,28 +112,64 @@ window.APP = (function () {
     fitMode: true
   };
 
+  /* a saved document can come from any older build: make sure every sheet
+     really has rows / utils and that each row is an object (an undefined row or
+     a row without `len` used to stop the whole app from starting)            */
+  function sanitiseDoc(d, fresh) {
+    d.sheetData = d.sheetData || {};
+    Object.keys(fresh.sheetData).forEach(num => {
+      const good = fresh.sheetData[num];
+      let sd = d.sheetData[num];
+      if (!sd || typeof sd !== 'object') { d.sheetData[num] = good; return; }
+      sd.rows = Array.isArray(sd.rows) ? sd.rows.filter(r => r && typeof r === 'object') : [];
+      if (!sd.rows.length) sd.rows = good.rows;
+      sd.rows.forEach(r => {
+        if (r.len === undefined || r.len === null) r.len = '';
+        if (r.gl === undefined) r.gl = '';
+        if (r.inv === undefined) r.inv = '';
+        if (r.wall === undefined) r.wall = '';
+      });
+      if (!Array.isArray(sd.utils)) sd.utils = [];
+      sd.utils = sd.utils
+        .filter(u => u && typeof u === 'object')
+        .map(u => ({
+          type: u.type === 'label' ? 'label' : 'conn',
+          text: u.text === undefined || u.text === null ? '' : String(u.text),
+          station: u.station,
+          dia: u.dia === undefined || u.dia === null || u.dia === '' ? null : u.dia,
+          wall: u.wall === undefined || u.wall === null || u.wall === '' ? '' : u.wall,
+          off: u.off === undefined || u.off === null ? 0 : u.off,
+          level: u.level === undefined || u.level === null || u.level === '' ? null : u.level
+        }));
+    });
+    if (d.useGenerator === undefined) d.useGenerator = true;
+    d.version = 2;
+    d.overrides = d.overrides && typeof d.overrides === 'object' ? d.overrides : {};
+    return d;
+  }
+
   function migrate(d) {
     const fresh = buildDefaultDoc();
     if (!d) return fresh;
-    if (d.version === 2) {
-      d.sheetData = d.sheetData || fresh.sheetData;
-      if (d.useGenerator === undefined) d.useGenerator = true;
-      return d;
-    }
+    if (d.version === 2) return sanitiseDoc(d, fresh);
     /* v1 -> v2: keep the title-block / schedule edits, (re)build the data tables */
     fresh.project = d.project || fresh.project;
     fresh.cover = d.cover || fresh.cover;
     fresh.schedule = d.schedule || fresh.schedule;
     fresh.autoSyncRevision = d.autoSyncRevision !== false;
     fresh.sheets = Object.assign(fresh.sheets, d.sheets || {});
-    return fresh;
+    return sanitiseDoc(fresh, fresh);
   }
 
   function load() {
     try {
       const raw = localStorage.getItem(STORE_KEY) || localStorage.getItem(OLD_KEY);
       if (raw) { state.doc = migrate(JSON.parse(raw)); return; }
-    } catch (e) { /* ignore corrupt storage */ }
+    } catch (e) {
+      /* corrupt / half-written storage: start from the drawing itself */
+      console.warn('stored edits could not be read, starting fresh', e);
+      try { localStorage.removeItem(STORE_KEY); } catch (e2) {}
+    }
     state.doc = buildDefaultDoc();
   }
   function save() {
@@ -292,7 +331,18 @@ window.APP = (function () {
 
   function pageGeometry(pageIdx) {
     const page = DATA.pages[pageIdx];
-    const gen = (window.GEOM && page.sheet !== null) ? window.GEOM.build(pageIdx) : null;
+    let gen = null;
+    if (window.GEOM && page.sheet !== null) {
+      try {
+        gen = window.GEOM.build(pageIdx);
+      } catch (e) {
+        /* one bad sheet must never stop the program: fall back to the original
+           drawing of that page and say why (console + a toast)             */
+        console.error('sheet ' + page.sheet + ': profile could not be drawn —', e);
+        gen = null;
+        if (window.toast) window.toast('Sheet ' + page.sheet + ': ' + e.message, 5000);
+      }
+    }
     if (!gen) return { gen: null, draws: page.draw, texts: resolveTexts(pageIdx) };
     const box = window.GEOM.REGEN;
     const inside = (x, y) => x >= box[0] - 1 && x <= box[2] + 1 && y >= box[1] - 1 && y <= box[3] + 1;

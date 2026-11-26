@@ -63,6 +63,7 @@ window.GEOM = (function () {
      used by the sidebar to show the automatic utility level before rendering */
   function levelAtOff(rows, i, off) {
     if (!rows || !rows.length) return null;
+    rows = rows.filter(r => r && typeof r === 'object');
     let j = Math.min(Math.max(0, i), rows.length - 1);
     let rest = num(off) || 0;
     for (let guard = 0; guard < 64; guard++) {
@@ -398,20 +399,22 @@ window.GEOM = (function () {
     /* x of a chainage offset: interpolated ON the station grid (a 10 m reach is
        15–45 pt wide, so rounding to the nearest station would move a utility by
        several metres) — the same grid the depth takes its length from         */
+    const rowLen = k => (rows[k] ? (num(rows[k].len) || 0) : 0);
     const xOfOff = (i, off) => {
-      if (num(off) === null) return cols[i];
-      const seg = num(rows[i].len);                  // length of THIS reach
-      if (!seg) return cols[i];
-      let j = i;
+      if (num(off) === null || !rows.length) return cols[i] || plotLeft;
+      if (!rowLen(i)) return cols[i];                // a zero/blank reach has no width
+      let j = Math.max(0, Math.min(i, rows.length - 1));
       let rest = num(off);
-      while (rest < 0 && j > 0) { j -= 1; const p = num(rows[j].len); if (!p) break; rest += p; }
-      while (rows[j].len && rest > num(rows[j].len) && j < rows.length - 1) { rest -= num(rows[j].len); j += 1; }
-      const span = cols[j + 1] !== undefined ? (cols[j + 1] - cols[j]) : (cols[j] - cols[j - 1]);
-      const L = num(rows[j].len) || 1;
+      while (rest < 0 && j > 0) { j -= 1; rest += rowLen(j); }
+      while (rest > rowLen(j) && j < rows.length - 1) { rest -= rowLen(j); j += 1; }
+      const L = rowLen(j) || 1;
+      const span = (cols[j + 1] !== undefined) ? (cols[j + 1] - cols[j])
+        : (j > 0 ? (cols[j] - cols[j - 1]) : 0);
       return cols[j] + (rest / L) * span;
     };
-    const items = utils.map(u => {
-      const i = Math.min(rows.length - 1, Math.max(0, stIdx(Number(u.station))));
+    const items = utils.filter(u => u && typeof u === 'object').map(u => {
+      const i = rows.length
+        ? Math.min(rows.length - 1, Math.max(0, stIdx(Number(u.station)))) : 0;
       return { u: u, x: place(xOfOff(i, u.off)) };
     });
     /* call-outs (air valve, washout, bridge) are placed first: they live above */
@@ -600,7 +603,7 @@ window.GEOM = (function () {
       const mn = a => a.length ? Math.min.apply(null, a) : null;
       const mx = a => a.length ? Math.max.apply(null, a) : null;
       const nSt = rows.length;
-      const totL = chainage(sheet, nSt - 1) + (num(rows[nSt - 1].len) || 0);
+      const totL = chainage(sheet, nSt - 1) + (nSt ? (num(rows[nSt - 1].len) || 0) : 0);
       const sw = 300, sx = plotRight - sw;
       LINE('line', sx, by, sx + sw, by);
       LINE('line', sx, by + bh, sx + sw, by + bh);
@@ -729,7 +732,8 @@ window.GEOM = (function () {
 
   function chainage(sheet, i) {
     let s = 0;
-    for (let k = 0; k < i; k++) s += (num(sheet.rows[k].len) || 0);
+    const rr = (sheet && sheet.rows) || [];
+    for (let k = 0; k < i && k < rr.length; k++) s += (num(rr[k] && rr[k].len) || 0);
     return s;
   }
 

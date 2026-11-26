@@ -151,6 +151,13 @@ template as you like (the drawing is *not* placed at drawing scale, the same as 
 
 ---
 
+If a sheet is left without stations (or with blank lengths) the generator no longer stops the
+program: that one sheet falls back to the original PDF drawing and the reason is shown in a
+toast. Saved edits from an older build are normalised on load (rows, `len`, utility fields), and
+if the app still cannot start it offers a **Reset saved edits and reload** button instead of a
+dead error page.
+
+
 ## 5. Updating the drawing content itself
 
 `js/data.js` (and `js/seed.js`, which holds the plot box / table row positions / station

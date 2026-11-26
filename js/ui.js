@@ -491,6 +491,16 @@ window.UI = (function () {
     return d;
   }
   function buildSidebar() {
+    try {
+      buildSidebarInner();
+    } catch (e) {
+      /* a broken panel must not take the drawing down with it */
+      console.error('sidebar:', e);
+      if (window.toast) window.toast('Panel error: ' + e.message, 5000);
+    }
+  }
+
+  function buildSidebarInner() {
     const host = $('#panels');
     [...host.querySelectorAll('details.sec')].forEach(d => {
       const t = (d.querySelector('summary') || {}).textContent || '';

@@ -126,8 +126,20 @@
       setTimeout(() => toast(n + ' sheets ready — edit the title block or double-click any text.', 3400), 500);
     } catch (e) {
       console.error(e);
-      document.body.innerHTML = '<pre style="padding:24px;font:13px monospace;color:#b00">' +
-        'Failed to start: ' + e.message + '</pre>';
+      document.body.innerHTML =
+        '<div style="padding:24px;font:13px/1.6 monospace;color:#b00">' +
+        '<b>Failed to start:</b> ' + (e && e.message ? e.message : e) + '</div>' +
+        '<p style="padding:0 24px;font:13px monospace;color:#555">' +
+        'If this happened after an update, the edits saved in this browser may come from an ' +
+        'older version. Resetting them loads the original drawing again (nothing is uploaded ' +
+        'anywhere).</p>' +
+        '<p style="padding:0 24px"><button id="hardReset" style="font:13px monospace;' +
+        'padding:8px 14px;cursor:pointer">Reset saved edits and reload</button></p>';
+      const btn = document.getElementById('hardReset');
+      if (btn) btn.addEventListener('click', () => {
+        try { localStorage.clear(); } catch (e2) {}
+        location.reload();
+      });
     }
   });
 
