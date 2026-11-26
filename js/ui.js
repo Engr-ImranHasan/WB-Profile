@@ -27,7 +27,11 @@ window.UI = (function () {
   /* ------------------------------------------------------------- sidebar */
   function input(attrs, oninput) {
     const el = document.createElement('input');
-    for (const k in attrs) el.setAttribute(k, attrs[k]);
+    for (const k in attrs) {
+      if (k === 'value' && (attrs[k] === undefined || attrs[k] === null)) continue;
+      el.setAttribute(k, attrs[k]);
+    }
+    if (attrs && attrs.value !== undefined && attrs.value !== null) el.value = attrs.value;
     el.addEventListener('input', () => { oninput(el.value); commit(); });
     return el;
   }
@@ -252,16 +256,19 @@ window.UI = (function () {
     const us = section('Utilities / connections', false);
     const uh = document.createElement('p');
     uh.className = 'hint';
-    uh.textContent = 'Air valves, washouts, Railway bridge labels and connection stubs ' +
-      '(dn300, HDPE…) — position them relative to a station.';
+    uh.textContent = 'Connection = a pipe crossing the main (drawn as a section). ' +
+      'Type its dia, the station it is measured from and the distance; leave INVERT empty ' +
+      'and it is placed 1 m under the ground level automatically. ' +
+      'Label = plain call-out (air valve, washout, bridge name).';
     us.appendChild(uh);
-    (sd.utils || []).forEach((u, j) => us.appendChild(utilEditor(u, sd, j)));
+    (sd.utils || []).forEach((u, j) => us.appendChild(utilEditor(u, sd, j, page.sheet)));
     const addUtil = document.createElement('button');
     addUtil.className = 'btn ghost small';
     addUtil.textContent = '+ Add utility';
     addUtil.addEventListener('click', () => {
       sd.utils = sd.utils || [];
-      sd.utils.push({ type: 'conn', text: 'dn300', station: stationNo(page.sheet, 0), off: 0, level: null });
+      sd.utils.push({ type: 'conn', text: 'dn300', dia: '300',
+        station: stationNo(page.sheet, 0), off: '', level: null });
       commit(); buildSidebar();
     });
     us.appendChild(addUtil);
@@ -304,28 +311,49 @@ window.UI = (function () {
     return c;
   }
 
-  function utilEditor(u, sd, j) {
+  /* one utility / connection row:
+       type + name | dia (mm) | from WB | distance (m) | invert level        */
+  function utilEditor(u, sd, j, sheetNum) {
     const box = document.createElement('div');
     box.className = 'utilbox';
+
+    /* ---- row 1: type + name ---- */
     const row1 = document.createElement('div');
     row1.className = 'urow';
     const sel = document.createElement('select');
     [['conn', 'Connection'], ['label', 'Label']].forEach(([v, t]) => {
       const o = document.createElement('option');
-      o.value = v; o.textContent = t; if (u.type === v) o.selected = true;
+      o.value = v; o.textContent = t; if ((u.type || 'conn') === v) o.selected = true;
       sel.appendChild(o);
     });
     sel.addEventListener('change', () => { u.type = sel.value; commit(); buildSidebar(); });
-    const tag = input({ value: u.text || '', placeholder: 'dn300 / Air Valve-4' }, v => { u.text = v; });
+    const tag = input({ value: u.text || '', placeholder: 'dn300 / 1HDPEØ110 / Air Valve-4' },
+      v => { u.text = v; });
     tag.className = 'grow';
     row1.appendChild(sel); row1.appendChild(tag);
     box.appendChild(row1);
 
+    /* ---- row 2: diameter + station + distance + invert level ---- */
     const row2 = document.createElement('div');
     row2.className = 'urow';
-    const shNum = A.DATA.pages[A.state.page].sheet;
+    const field = (labelText, el) => {
+      const d = document.createElement('div');
+      d.className = 'ufield';
+      const l = document.createElement('label');
+      l.textContent = labelText;
+      d.appendChild(l); d.appendChild(el);
+      row2.appendChild(d);
+      return d;
+    };
+
+    const dia = input({ value: u.dia === undefined || u.dia === null ? '' : u.dia,
+      placeholder: 'mm', class: 'num' }, v => { u.dia = v === '' ? null : v; });
+    dia.title = 'Pipe diameter in mm — decides how big the section is drawn';
+    const fd = field('DIA (mm)', dia);
+    fd.style.flex = '0 0 62px';
+
     const stSel = document.createElement('select');
-    const nums = stationList(shNum, ((A.getSheetData(shNum) || {}).rows || []).length);
+    const nums = stationList(sheetNum, ((A.getSheetData(sheetNum) || {}).rows || []).length);
     if (!nums.some(n => String(n) === String(u.station))) nums.push(u.station);
     nums.forEach(n => {
       const o = document.createElement('option');
@@ -334,15 +362,35 @@ window.UI = (function () {
       stSel.appendChild(o);
     });
     stSel.addEventListener('change', () => { u.station = parseInt(stSel.value, 10); commit(); });
-    const off = input({ value: u.off === undefined || u.off === null ? '' : u.off, placeholder: '+ m', class: 'num' },
-      v => { u.off = v; });
-    const lvl = input({ value: u.level === null || u.level === undefined ? '' : u.level, placeholder: 'level', class: 'num' },
-      v => { u.level = v === '' ? null : v; });
+    const fs = field('FROM', stSel);
+    fs.style.flex = '0 0 74px';
+
+    const off = input({ value: u.off === undefined || u.off === null ? '' : u.off,
+      placeholder: '+m', class: 'num' }, v => { u.off = v; });
+    off.title = 'Distance along the main from that station (metres, + = forward)';
+    const fo = field('DIST (m)', off);
+    fo.style.flex = '1 1 54px';
+
+    const lvl = input({ value: u.level === null || u.level === undefined ? '' : u.level,
+      placeholder: 'auto', class: 'num' }, v => { u.level = v === '' ? null : v; });
+    lvl.title = 'Invert level of the utility pipe (empty = 1 m under the ground level)';
+    const fl = field('INVERT', lvl);
+    fl.style.flex = '0 0 62px';
+
     const del = document.createElement('button');
-    del.className = 'icon'; del.textContent = '✕';
+    del.className = 'icon'; del.textContent = '✕'; del.title = 'Delete';
     del.addEventListener('click', () => { sd.utils.splice(j, 1); commit(); buildSidebar(); });
-    row2.appendChild(stSel); row2.appendChild(off); row2.appendChild(lvl); row2.appendChild(del);
+    row2.appendChild(del);
     box.appendChild(row2);
+
+    /* auto value hint: what the drawing will use when the level is empty */
+    if (u.type !== 'label' && (u.level === null || u.level === undefined || u.level === '')) {
+      const sd2 = A.getSheetData(sheetNum);
+      const rowsArr = (sd2 && sd2.rows) || [];
+      const idx = rowsArr.findIndex((r, i) => stationNo(sheetNum, i) === Number(u.station));
+      const gl = idx >= 0 ? window.GEOM.num(rowsArr[idx].gl) : null;
+      if (gl !== null) lvl.placeholder = (gl - 1).toFixed(3);
+    }
     return box;
   }
 

@@ -55,12 +55,14 @@ window.APP = (function () {
       const rows = sd.stations.map((st, i) => ({
         gl: st.gl, inv: st.inv,
         len: sd.lengths[i] !== undefined ? sd.lengths[i] : '',
-        dia: 'DN1200', mat: 'GRP', depth: ''
+        dia: sd.diaText || ('DN' + Math.round((sd.rows && sd.rows.dia ? sd.rows.dia / 100 : 600) * 10) * 10),
+        mat: 'GRP', depth: ''
       }));
       sheetsData[num] = {
         rows: rows,
         utils: (sd.utils || []).map(u => ({
           type: u.type, text: u.text, station: u.station,
+          dia: u.dia === null || u.dia === undefined ? null : u.dia,
           off: u.off, level: u.level
         }))
       };

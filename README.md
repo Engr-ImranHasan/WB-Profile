@@ -65,8 +65,28 @@ The first panel on every sheet tab is **Input data — this sheet**.
 * **CSV** downloads the current table (opens in Excel), so the data can be checked and archived.
 * Utility chips under each row (`1HDPEØ110`, `dn800`, `Air Valve-2` …) can be deleted with ✕ and
   new ones added with **+ utility**; the full editor is in **Utilities / connections**
-  (type *label* for air valves / washouts / bridge names, *connection* for pipe stubs, with a
-  station, an offset in metres and an optional end level).
+  (two rows per utility):
+
+  | field | meaning |
+  |---|---|
+  | type | *connection* (pipe stub, drawn as a section circle) or *label* (air valve / washout / bridge name) |
+  | name | text printed beside the symbol, e.g. `dn300`, `1HDPEØ110`, `Air Valve-4` |
+  | **DIA (mm)** | pipe diameter — decides how big the section circle is drawn |
+  | **FROM** | which WB station the utility is referenced to |
+  | **DIST (m)** | distance along the main from that station (+ forward, − backward) — the placement |
+  | **INVERT** | leave blank ⇒ calculated automatically as *Ground Level at that point − 1.000 m* (the placeholder shows the value that will be used); type a number to override |
+
+  The utility is always hung **below the ground line** (the level is derived from the ground
+  level, never typed by hand in normal use) and is nudged sideways when it would sit on a
+  station mast or on another stub — so the level and the placement are both automatic.
+
+* **Diameter drives the pipe.** The red band thickness now follows the diameter of every reach:
+  `size = max(3, min(20, 3 + (mm − 100) × 0.0095))` → ≈3 pt at Ø110, ≈4.9 at Ø300,
+  ≈7.8 at Ø600, ≈13.5 at Ø1200, ≈19.2 at Ø1800. Read it as a schematic section: a DN1800 main is drawn
+  visibly heavier than a DN300 connection, without turning the band into a slab.
+  When one sheet carries **more than one diameter**, a **DIAMETER SCHEDULE** box appears in the
+  free area just above the SUMMARY box: `WB-9 – WB-12 | DN1200 | 1200 | ▬` (with a thickness
+  swatch in the real scale). Sheets with a single diameter skip the box.
 * Untick **Auto-generate the profile from this data** to see the untouched original PDF sheet
   again (per drawing, not per sheet — untick it for all of them).
 
@@ -109,7 +129,9 @@ plus one layer per generated pen (`GEN-FRAME` ground line & masts, `GEN-GRID` le
 `GEN-GRIDV` hatching + station lines, `GEN-RED` pipe and invert band, `GEN-THICK` thick table
 rules). Lines are polylines, labels are `TEXT` entities with the right height/rotation/alignment.
 The DXF button exports the current sheet; the small **▾** next to it also offers
-*all 8 sheets side by side*.
+*all 8 sheets side by side*. A `STYLE` table is written (`STANDARD`, `arial.ttf`) and special
+glyphs are escaped as CAD codes (`Ø → %%c`, `‰ → %%p`, `° → %%d`), so text stays editable and
+reads correctly instead of falling back to `?` boxes.
 
 Both exports follow the data you typed — a sheet whose *Auto-generate* is unticked exports the
 original linework instead.

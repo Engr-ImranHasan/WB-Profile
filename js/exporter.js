@@ -203,7 +203,7 @@ window.EXPORTER = (function () {
   function dxfEscape(s) {
     return String(s)
       .replace(/\u00d8|Ø/g, '%%c')
-      .replace(/\u2030/g, 'o/oo')
+      .replace(/\u2030/g, '%%p')          // per-mille: '%%p' renders as the sign
       .replace(/\u00b1/g, '%%p')
       .replace(/\u00b0/g, '%%d')
       .replace(/[\u2013\u2014]/g, '-')
@@ -300,6 +300,13 @@ window.EXPORTER = (function () {
       push('0', 'LAYER', '2', name, '70', '0', '62', String(layers[name]), '6', 'CONTINUOUS');
     });
     push('0', 'ENDTAB');
+
+    /* text style: Arial (falls back to the CAD default) with the Western code
+       page, so %%c / %%p / %%d and non-ASCII text read correctly             */
+    push('0', 'TABLE', '2', 'STYLE', '70', '1');
+    push('0', 'STYLE', '2', 'STANDARD', '70', '0', '40', '0', '41', '1',
+      '50', '0', '71', '0', '42', '2.5', '3', 'arial.ttf', '4', '');
+    push('0', 'ENDTAB');
     push('0', 'ENDSEC');
 
     /* entities -------------------------------------------------- */
@@ -382,6 +389,7 @@ window.EXPORTER = (function () {
     });
 
     push('0', 'ENDSEC');
+
     push('0', 'EOF');
 
     const name = opts.allSheets ? baseName() + ' (all sheets).dxf'

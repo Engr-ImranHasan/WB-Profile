@@ -292,7 +292,14 @@ tr.utils td { padding: 0 2px 4px; }
 .chip-x { border: 0; background: none; color: #7d8ea8; cursor: pointer; font-size: 10px; padding: 0 2px; }
 .chip-x:hover { color: var(--warn); }
 .utilbox { border: 1px solid var(--line); border-radius: 8px; padding: 6px; margin-bottom: 6px; background: var(--panel-2); }
-.urow { display: flex; gap: 4px; margin-bottom: 4px; }
+.urow { display: flex; gap: 5px; margin-bottom: 5px; align-items: flex-end; flex-wrap: wrap; }
+.ufield { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ufield label {
+  font: 700 8.5px var(--font); text-transform: uppercase; letter-spacing: .04em;
+  color: var(--muted); padding-left: 2px; white-space: nowrap;
+}
+.ufield input, .ufield select { width: 100%; font-size: 11.5px; padding: 4px 5px; }
+.ufield input::placeholder { font-size: 10px; color: #a9b6c8; }
 .urow:last-child { margin-bottom: 0; }
 .urow input, .urow select { font-size: 11.5px; padding: 4px 5px; }
 .urow .grow { flex: 1; }
