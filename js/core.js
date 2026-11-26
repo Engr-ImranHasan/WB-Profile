@@ -11,12 +11,14 @@ window.APP = (function () {
 
   /* pen styles for the generated geometry */
   const PENS = {
-    frame: { color: '#000000', width: 0.6 },
-    thick: { color: '#000000', width: 1.2 },
-    grid: { color: '#808080', width: 0.18 },
-    gridV: { color: '#808080', width: 0.12 },
-    red: { color: '#ff0000', width: 1.1 },
-    blue: { color: '#0000ff', width: 0.9 }
+    frame: { color: '#1a1a1a', width: 0.7 },   // axis, ground line, masts
+    fig:   { color: '#000000', width: 1.6 },   // thick table rules / outer frame
+    line:  { color: '#3c3c3c', width: 0.35 },  // thin table rules
+    thick: { color: '#000000', width: 1.2 },   // kept for older documents
+    grid:  { color: '#c8c8c8', width: 0.2 },   // level rules
+    gridV: { color: '#dcdcdc', width: 0.16 },  // station lines + hatching
+    red:   { color: '#e00000', width: 1.15 },  // pipe + invert band
+    blue:  { color: '#0000ff', width: 0.9 }
   };
   const NS = 'http://www.w3.org/2000/svg';
 
@@ -297,14 +299,17 @@ window.APP = (function () {
       if (!t.text) return;
       /* generated labels always keep their natural size (no squeezing) */
       const natW = Math.max(measure(t.text, t.size, t.font), t.rot ? t.size * 0.62 : 1);
-      /* honour the alignment of generated labels (anchor = baseline start) */
+      /* honour the alignment of generated labels (anchor = baseline start).
+         PDF/DXF keep their own native alignment, so the request is kept in
+         `galign` and the SVG-friendly form is left in `align`. */
       const ax = t.rot ? t.x
         : t.align === 'right' ? t.x - natW
         : t.align === 'center' ? t.x - natW / 2 : t.x;
       texts.push({
         i: 100000 + i, x: t.x, y: t.y, cx: t.x, size: t.size, rot: t.rot, ow: natW,
         ratio: 1, tw: natW, color: t.color, font: t.font, text: t.text,
-        align: (t.rot ? 'left' : t.align), anchor: ax, key: null, weight: t.weight,
+        align: (t.rot ? 'left' : t.align), galign: (t.rot ? 'left' : t.align),
+        gx: t.x, anchor: ax, key: null, weight: t.weight,
         tpad: t.rot ? t.size * 1.45 : null
       });
     });

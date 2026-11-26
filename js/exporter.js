@@ -54,16 +54,29 @@ window.EXPORTER = (function () {
       pdf.internal.write(sx + ' 0 0 ' + sy + ' ' +
         (t.anchor - t.anchor * sx) + ' ' + (t.y - t.y * sy) + ' cm');
       if (t.rot) pdf.text(t.text, t.anchor, t.y, { align: 'left', angle: -t.rot, baseline: 'alphabetic' });
-      else pdf.text(t.text, t.anchor, t.y, { align: t.align === 'center' ? 'center' : 'left', baseline: 'alphabetic' });
+      else pdf.text(t.text, anchorOf(t), t.y, { align: pdfAlign(t), baseline: 'alphabetic' });
       pdf.restoreGraphicsState();
       return;
     }
     if (t.rot) {
       pdf.text(t.text, t.anchor, t.y, { align: 'left', angle: -t.rot, baseline: 'alphabetic' });
     } else {
-      pdf.text(t.text, t.anchor, t.y,
-        { align: t.align === 'center' ? 'center' : 'left', baseline: 'alphabetic' });
+      pdf.text(t.text, anchorOf(t), t.y,
+        { align: pdfAlign(t), baseline: 'alphabetic' });
     }
+  }
+
+  /* alignment: original PDF text keeps `align`; generated text carries the
+     native alignment in `galign` while its anchor is already shifted */
+  /* generated text: right/centre aligned text is placed at its alignment point */
+  function anchorOf(t) {
+    const ga = t.galign;
+    return (ga && ga !== 'left' && !t.rot) ? t.gx : t.anchor;
+  }
+
+  function pdfAlign(t) {
+    const a = t.galign || t.align || 'left';
+    return a === 'center' ? 'center' : (a === 'right' ? 'right' : 'left');
   }
 
   function drawImagesPDF(pdf, page) {
@@ -186,14 +199,32 @@ window.EXPORTER = (function () {
   }
 
   /* DXF text: nudge so it sits on the same baseline as the drawing */
+  /* plain-ASCII fallbacks: R12 readers cannot render Unicode glyphs */
   function dxfEscape(s) {
-    return String(s).replace(/\u00d8/g, '%%c').replace(/\u00d8/g, '%%c')
-      .replace(/Ø/g, '%%c').replace(/‰/g, '%%0').replace(/±/g, '%%p')
-      .replace(/°/g, '%%d').replace(/\\/g, '\\\\');
+    return String(s)
+      .replace(/\u00d8|Ø/g, '%%c')
+      .replace(/\u2030/g, 'o/oo')
+      .replace(/\u00b1/g, '%%p')
+      .replace(/\u00b0/g, '%%d')
+      .replace(/[\u2013\u2014]/g, '-')
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/[\u201c\u201d]/g, '"')
+      .replace(/\\/g, '\\\\');
   }
 
+  /* generated pens carry their own line weight */
+  function penWeight(layer) {
+    if (!A.PENS) return null;
+    if (layer.indexOf('GEN-') === 0) {
+      const p = A.PENS[layer.slice(4).toLowerCase()];
+      if (p && p.width) return Math.max(0, Math.round((p.width - 0.25) * 100));
+    }
+    return null;
+  }
   function polylineEnt(out, pts, layer, closed, color) {
-    out.push('0', 'POLYLINE', '8', layer, '66', '1', '70', closed ? '1' : '0', '62', String(color));
+    const w = penWeight(layer);
+    out.push('0', 'POLYLINE', '8', layer, '66', '1', '70', closed ? '1' : '0', '62', String(color),
+      '370', String(w === null ? 25 : w));
     out.push('10', '0', '20', '0', '30', '0');
     for (const [x, y] of pts) out.push('0', 'VERTEX', '8', layer, '10', fmt(x), '20', fmt(y), '30', '0');
     out.push('0', 'SEQEND', '8', layer);
@@ -213,7 +244,8 @@ window.EXPORTER = (function () {
         '50', fmt(t.rot), '72', '0', '41', fmt(t.ratio || 1),
         '11', fmt(x), '21', fmt(y), '31', '0', '73', '2');
     } else {
-      const align = t.align === 'center' ? '1' : '0';
+      const ga = t.galign || t.align;
+      const align = ga === 'center' ? '1' : (ga === 'right' ? '2' : '0');
       out.push('0', 'TEXT', '8', 'TEXT', '62', String(dxfColor(t.color)),
         '10', fmt(x), '20', fmt(y), '30', '0', '40', fmt(h),
         '1', dxfEscape(t.text),
@@ -342,7 +374,7 @@ window.EXPORTER = (function () {
       /* texts */
       geo.texts.forEach(t => {
         textEnt(out, Object.assign({}, t, {
-          anchor: t.anchor + xoff,
+          anchor: anchorOf(t) + xoff,
           y: page.h - t.y,                      // pdf y grows downwards, dxf y grows upwards
           rot: t.rot ? 90 : 0                   // vertical lettering reads bottom -> top
         }));

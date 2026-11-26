@@ -95,11 +95,53 @@ window.GEOM = (function () {
     const vmin = ticks[0], vmax = ticks[ticks.length - 1];
 
     /* ------------------------------------------------ layout */
-    const tblX0 = Math.round(bx0) + 74;     // room for the row titles on the left
+    const tblX0 = REGEN[0] + 118;           // room for the row titles on the left
     const tblX1 = Math.round(bx1);
-    const plotTop = Math.round(by0) - ((sheet.utils || []).some(u => u.type === 'label') ? 96 : 78);
-    const plotBottom = Math.round((ry.gl || by0 + 300) - 44);
-    const plotLeft = tblX0 + 48, plotRight = tblX1;   // first station line clears the row titles
+
+    /* ---- vertical layout of the value table: pinned to the bottom of the
+       regenerated area, so the drawing never floats in the middle ---------- */
+    const TITLE = 10.6, VAL = 8.28, ROT = 7.8;
+    const ROWS_DEF = [
+      { label: 'Ground Level',      rot: true,  thick: false },
+      { label: 'Pipe Invert Level', rot: true,  thick: false },
+      { label: 'Cover Depth',       rot: true,  thick: true },
+      { label: 'Diameter',          rot: false, thick: false },
+      { label: 'Slope',             rot: false, thick: false },
+      { label: 'Pipe Length',       rot: false, thick: false },
+      { label: 'Pipe Material',     rot: false, thick: true }
+    ];
+    const rowVal = (k, r, i) => {
+      if (k === 0) return f3(num(r.gl));
+      if (k === 1) return f3(num(r.inv));
+      if (k === 2) return f3(depthOf(r));
+      if (k === 3) return r.dia || '';
+      if (k === 4) { const sl = slopeOf(r, rows[i + 1]); return sl === null ? '' : (sl >= 0 ? '+' : '') + sl.toFixed(2) + '\u2030'; }
+      if (k === 5) return f1(num(r.len));
+      return r.mat || '';
+    };
+    const rowH = ROWS_DEF.map((rw, k) => {
+      if (!rw.rot) return 17.5;
+      let longest = 0;
+      rows.forEach((r, i) => { const g = rowVal(k, r, i); if (g) longest = Math.max(longest, String(g).length); });
+      return Math.max(30, longest * 4.9 + 12);
+    });
+    const tLayout = (() => {
+      const chY = REGEN[3] - 16;
+      const tBot = chY - 20;
+      const total = rowH.reduce((a, b) => a + b, 0);
+      const top = tBot - total;
+      const tops = [];
+      let cur = top;
+      rowH.forEach(h => { tops.push(cur); cur += h; });
+      return { top, tTop: top, tBot, chY, tops };
+    })();
+    /* one fixed layout for every sheet: profile on top, value table below it,
+       the drawing fills the full width of the regenerated area              */
+    const hasLabels = (sheet.utils || []).some(u => u.type === 'label');
+    const plotTop = REGEN[1] + (hasLabels ? 74 : 56);
+    const plotBottom = tLayout.top - 46;               // value table sits below
+    const plotLeft = REGEN[0] + 166;                    // left band: titles + legend
+    const plotRight = REGEN[2] - 26;
 
     const yFor = v => plotTop + (vmax - v) / (vmax - vmin || 1) * (plotBottom - plotTop);
 
@@ -127,15 +169,32 @@ window.GEOM = (function () {
     });
     /* station vertical grid lines */
     cols.forEach(x => LINE('gridV', x, plotTop, x, plotBottom));
-    /* level axis bar + scale symbol */
+    /* level axis bar + caption */
     LINE('frame', plotLeft - 12, yFor(vmax), plotLeft - 12, yFor(vmin));
-    txt(plotLeft - 24, plotTop - 26, 'Level (m)', { size: 9.5, align: 'right' });
-    /* scale symbol, tucked under the level axis (nothing else lives there) */
-    const scY = plotTop + 52, scX = Math.max(REGEN[0] + 6, plotLeft - 176);
-    LINE('frame', scX, scY, scX + 32, scY);
-    txt(scX, scY + 11, 'H 1:1000', { size: 8 });
-    LINE('frame', scX + 16, scY - 20, scX + 16, scY);
-    txt(scX, scY - 24, 'V 1:100', { size: 8 });
+    txt(plotLeft - 24, plotTop - 22, 'Level (m)', { size: 9.5, align: 'right', weight: 'bold' });
+
+    /* ---------------- left band: scales + legend (fills the free margin) */
+    const bandX = REGEN[0] + 16;
+    const scaleY = plotTop + 40;
+    txt(bandX, scaleY - 6, 'SCALES', { size: 7.2, color: '#555555', weight: 'bold' });
+    /* vertical scale: short bar + caption beside it */
+    LINE('frame', bandX + 6, scaleY + 14, bandX + 6, scaleY + 44);
+    txt(bandX + 16, scaleY + 33, 'V  1 : 100', { size: 7.6 });
+    /* horizontal scale: bar below the caption */
+    LINE('frame', bandX, scaleY + 62, bandX + 34, scaleY + 62);
+    txt(bandX, scaleY + 74, 'H  1 : 1000', { size: 7.6 });
+
+    const legY = plotTop + 132;
+    txt(bandX, legY, 'LEGEND', { size: 7.2, color: '#555555', weight: 'bold' });
+    LINE('frame', bandX, legY + 16, bandX + 26, legY + 16);
+    txt(bandX + 32, legY + 19, 'Ground level', { size: 7.6 });
+    const legBand = 0.9;
+    LINE('red', bandX, legY + 32, bandX + 26, legY + 32);
+    LINE('red', bandX, legY + 32 - legBand * 5, bandX + 26, legY + 32 - legBand * 5);
+    txt(bandX + 32, legY + 35, 'Pipe', { size: 7.6 });
+    txt(bandX + 32, legY + 45, (rows[0] && rows[0].dia ? String(rows[0].dia) : 'DN'), { size: 7 });
+    LINE('grid', bandX, legY + 58, bandX + 26, legY + 58);
+    txt(bandX + 32, legY + 61, 'Level grid', { size: 7.6 });
 
     /* ------------------------------------------------ ground + pipe */
     const glPts = [], invPts = [];
@@ -191,10 +250,10 @@ window.GEOM = (function () {
     const spanM = totalM;
     const pxPerM = avail / spanM;
     const labRows = [];
-    const hasLabels = (sheet.utils || []).some(u => u.type === 'label');
     /* stubs that share a station get spread sideways so the labels stay apart */
     const seenAt = {};
     let rightStack = 0;
+    const stubXs = [];
     (sheet.utils || []).forEach((u, idx) => {
       const key = String(u.station) + '|' + (u.type === 'label' ? 'L' : 'C');
       const k2 = String(u.station);
@@ -212,77 +271,74 @@ window.GEOM = (function () {
         labRows.push({ x: x, text: u.text });
         return;
       }
+      /* never land on a station mast / level-axis value; keep stubs apart too */
+      for (let guard = 0; guard < 12; guard++) {
+        const nearMast = cols.some(cx => Math.abs(cx - x) < 14);
+        const nearStub = stubXs.some(px => Math.abs(px - x) < 18);
+        if (!nearMast && !nearStub) break;
+        x += 18;
+      }
+      if (x > plotRight - 16) x = plotRight - 30;
       const lvl = num(u.level);
       /* ground level at that station (for the stub's top) */
       const gi2 = stIdx(Number(u.station));
       const glv = gi2 >= 0 ? num(rows[gi2].gl) : null;
       const yTop = glv !== null ? yFor(glv) : plotTop;
       const yBot = lvl !== null ? yFor(lvl) : yTop + 46;
+      stubXs.push(x);
       LINE('frame', x, yTop, x, yBot);
-      vcell(x + 9, yBot, ' ' + u.text, { size: 8.28 });
+      /* the call-out label hangs from the ground line (like the source drawing) */
+      const labLen = (String(u.text).length + 1) * 4.7;
+      vcell(x + 9, yTop + 9 + labLen, ' ' + u.text, { size: 8.28 });
       if (lvl !== null) {
         pen('frame', [x, yBot, x + 4, yBot + 7, x - 4, yBot + 7, x, yBot]);
-        txt(x + 8, yBot - 4, f3(lvl), { size: 8.28 });
+        txt(x - 7, yBot - 1, f3(lvl), { size: 8.28, align: 'right' });
       }
     });
     labRows.forEach((l, i) => txt(l.x, labelY - 36 - (i % 3) * 11, l.text, { size: 9.2, align: 'center' }));
 
     /* ------------------------------------------------ value table */
     const bounds = cols.slice();
-    const TITLE = 10.6, VAL = 8.28, ROT = 7.8;
     const slopeTxt = (r, i) => {
       const sl = slopeOf(r, rows[i + 1]);
       return sl === null ? '' : (sl >= 0 ? '+' : '') + sl.toFixed(2) + '\u2030';
     };
-    const ROWS = [
-      { label: 'Ground Level',      rot: true,  thick: false, v: (r) => f3(num(r.gl)) },
-      { label: 'Pipe Invert Level', rot: true,  thick: false, v: (r) => f3(num(r.inv)) },
-      { label: 'Cover Depth',       rot: true,  thick: true,  v: (r) => f3(depthOf(r)) },
-      { label: 'Diameter',          rot: false, thick: false, v: (r) => r.dia || '' },
-      { label: 'Slope',             rot: false, thick: false, v: (r, i) => slopeTxt(r, i) },
-      { label: 'Pipe Length',       rot: false, thick: false, v: (r) => f1(num(r.len)) },
-      { label: 'Pipe Material',     rot: false, thick: true,  v: (r) => r.mat || '' }
-    ];
-    /* row heights: a rotated value must fit inside its row                     */
-    const tTop = ry.gl;
-    let yCur = tTop;
-    const info = ROWS.map(rw => {
-      let longest = 0;
-      rows.forEach((r, i) => { const g = rw.v(r, i); if (g) longest = Math.max(longest, String(g).length); });
-      const h = rw.rot ? Math.max(30, longest * 4.9 + 12) : 17.5;
-      const o = { label: rw.label, rot: rw.rot, thick: rw.thick, v: rw.v,
-        top: yCur, bot: yCur + h, base: yCur + (rw.rot ? 13 : 12.2) };
-      yCur += h;
-      return o;
+
+    const tblRight = Math.round(plotRight + 8);
+    /* vertical rules */
+    LINE('fig', tblX0, tLayout.tTop, tblRight, tLayout.tTop);
+    ROWS_DEF.forEach((rw, k) => {
+      const y = tLayout.tops[k] + rowH[k];
+      LINE(rw.thick ? 'fig' : 'line', tblX0, y, tblRight, y);
     });
-    const tBot = yCur;
-
-    /* rules */
-    LINE('thick', tblX0, tTop, tblX1, tTop);
-    info.forEach(rw => LINE(rw.thick ? 'thick' : 'frame', tblX0, rw.bot, tblX1, rw.bot));
-    info.forEach(rw => txt(tblX0 - 8, rw.base, rw.label, { size: TITLE, align: 'right' }));
-
-    /* values: rotated at every station line, horizontal between stations */
-    rows.forEach((r, i) => {
-      const x = bounds[i] + (i === 0 ? 5 : 3);
-      info.forEach(rw => {
-        const g = rw.v(r, i);
-        if (rw.rot && g) vcell(x, rw.bot - 5, g, { size: ROT });
+    /* row titles */
+    ROWS_DEF.forEach((rw, k) => {
+      const base = tLayout.tops[k] + (rw.rot ? 13 : 12.2);
+      txt(tblX0 - 8, base, rw.label, { size: TITLE, align: 'right', weight: 'bold' });
+    });
+    /* values */
+    ROWS_DEF.forEach((rw, k) => {
+      const top = tLayout.tops[k], bot = top + rowH[k];
+      rows.forEach((r, i) => {
+        const g = rowVal(k, r, i);
+        if (!g) return;
+        const x = bounds[i] + (i === 0 ? 5 : 3);
+        if (rw.rot) vcell(x, bot - 5, g, { size: ROT });
       });
     });
     for (let i = 0; i < rows.length - 1; i++) {
       const mid = (bounds[i] + bounds[i + 1]) / 2;
-      info.forEach(rw => {
+      ROWS_DEF.forEach((rw, k) => {
         if (rw.rot) return;
-        const g = rw.v(rows[i], i);
-        if (g) cell(mid, rw.base - 1, g, { size: VAL });
+        const g = rowVal(k, rows[i], i);
+        if (g) cell(mid, tLayout.tops[k] + rowH[k] - 6, g, { size: VAL });
       });
     }
 
     /* ------------------------------------------------ chainage row */
-    const chY = tBot + 20;
-    txt(tblX0 - 8, chY, 'Distance (m)', { size: TITLE, align: 'right' });
-    LINE('frame', tblX0, chY + 7, tblX1, chY + 7);
+    const chY = tLayout.chY;
+    txt(tblX0 - 8, chY, 'Distance (m)', { size: TITLE, align: 'right', weight: 'bold' });
+    LINE('fig', tblX0, chY + 7, tblRight, chY + 7);
     rows.forEach((r, i) => {
       cell(bounds[i], chY - 1, i === 0 ? '0' : f1(chainage(sheet, i)), { size: VAL });
     });
@@ -304,19 +360,23 @@ window.GEOM = (function () {
 
   function niceTicks(vals) {
     const lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
-    let step = 1;
-    const span = hi - lo;
-    if (span > 11) step = 2;
-    if (span > 22) step = 5;
-    const start = Math.floor(lo) - (span < 7 ? 1 : 0);
-    const end = Math.ceil(hi) + (span < 7 ? 1 : 0);
-    const out = [];
-    for (let v = start; v <= end + 1e-9; v += step) out.push(+v.toFixed(6));
-    if (out.length > 16) {                       // keep it readable
-      const out2 = [];
-      for (let i = 0; i < out.length; i += 2) out2.push(out[i]);
-      return out2;
+    const STEP = [0.5, 1, 2, 2.5, 5];
+    for (let k = 0; k < STEP.length; k++) {
+      const st = STEP[k];
+      const start = Math.floor(lo / st) * st;
+      const end = Math.ceil(hi / st) * st;
+      const n = Math.round((end - start) / st) + 1;
+      if (n >= 5 && n <= 11) {
+        const out = [];
+        for (let i = 0; i < n; i++) out.push(+(start + i * st).toFixed(6));
+        return out;
+      }
     }
+    /* fallback: plain integers, every other one if there are too many */
+    const start = Math.floor(lo), end = Math.ceil(hi);
+    const out = [];
+    for (let v = start; v <= end + 1e-9; v++) out.push(v);
+    while (out.length > 12) out.splice(out.length - 2, 1);
     return out;
   }
 
