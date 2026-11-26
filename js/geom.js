@@ -46,7 +46,28 @@ window.GEOM = (function () {
     return null;
   }
 
-  /* ------------------------------------------------------------ main */
+  /* ---------------------------------------------------------- profile layout
+     one fixed, clean layout for every sheet:
+
+        +-----------------------------------------------+  <- REGEN top
+        |  L E V E L   S C A L E   +  legend             |
+        |  +------------------------------------------+  |
+        |  |  air valves / washouts (call-out labels)  |  |
+        |  |  WB-9      WB-10      WB-11      WB-12    |  |
+        |  |  masts + ground line + hatching           |  |
+        |  |  red pipe band, invert tags               |  |
+        |  |  utility stubs with pipe-end symbols      |  |
+        |  +------------------------------------------+  |
+        |  value table (GL / invert / depth / dia /     |
+        |  slope / length / material / distance)        |
+        +-----------------------------------------------+  <- REGEN bottom
+
+     The level axis is ALWAYS −2.000 … +8.000 m, so successive revisions and
+     all eight sheets compare like-for-like.                              */
+  const LEVEL_MIN = -2, LEVEL_MAX = 8;
+  const LVL = [];
+  for (let v = LEVEL_MIN; v <= LEVEL_MAX + 1e-9; v++) LVL.push(v);   // −2 … +8, 1 m steps
+
   function build(pidx) {
     const page = A.DATA.pages[pidx];
     if (page.sheet === null) return null;
@@ -58,20 +79,43 @@ window.GEOM = (function () {
     const draw = {};                       // pen -> [flat polylines]
     const text = [];
     const pen = (k, pts) => { (draw[k] = draw[k] || []).push(pts); };
-    const LINE = (k, x1, y1, x2, y2) => { if (ok(x1, y1) && ok(x2, y2)) pen(k, [x1, y1, x2, y2]); };
     const ok = (x, y) => isFinite(x) && isFinite(y);
+    const LINE = (k, x1, y1, x2, y2) => { if (ok(x1, y1) && ok(x2, y2)) pen(k, [x1, y1, x2, y2]); };
+    const POLY = (k, pts, close) => {
+      if (!pts.length) return;
+      const flat = [];
+      pts.forEach(p => { if (ok(p[0], p[1])) flat.push(p[0], p[1]); });
+      if (close && flat.length > 3) { flat.push(flat[0], flat[1]); }
+      if (flat.length > 3) pen(k, flat);
+    };
     const txt = (x, y, s, o) => {
       if (!ok(x, y) || s === '' || s === null || s === undefined) return;
       o = o || {};
-      text.push({ x: x, y: y, text: K(s), size: o.size || 8.28, rot: o.rot || 0,
+      text.push({ x: x, y: y, text: K(s), size: o.size || 9, rot: o.rot || 0,
         font: FONT, color: o.color || C.black, align: o.align || 'left',
         weight: o.weight || 'normal' });
     };
     const cell = (x, y, s, o) => txt(x, y, s, Object.assign({ align: 'center' }, o || {}));
     const vcell = (x, y, s, o) => txt(x, y, s, Object.assign({ rot: -90, align: 'left' }, o || {}));
+    /* small helper: rectangle around a centre (used for the pipe-end tunnels) */
+    const arcPts = (cx, cy, r, a0, a1, n) => {
+      const out = [];
+      for (let i = 0; i <= n; i++) {
+        const a = a0 + (a1 - a0) * i / n;
+        out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+      }
+      return out;
+    };
+
+    /* ---- tiny label placer: keeps generated text from overlapping -------- */
+    const placed = [];
+    const hits = b => placed.some(p =>
+      !(b[0] > p[2] + 2 || b[2] < p[0] - 2 || b[1] > p[3] + 2 || b[3] < p[1] - 2));
+    const reserve = b => { placed.push(b); return b; };
+    /* text width estimate for Arial-ish lettering */
+    const tw = (str, sz) => String(str).length * sz * 0.52;
 
     const sts = seed.stations.slice();
-    /* extra stations typed in by the user get the next free WB number */
     for (let i = sts.length; i < 40; i++) {
       const prev = sts[i - 1];
       if (!prev) break;
@@ -80,274 +124,358 @@ window.GEOM = (function () {
     const stNo = i => (sts[i] ? sts[i].no : i + 1);
     const stIdx = no => { const k = sts.findIndex(s => s.no === no); return k < 0 ? 0 : k; };
     const rows = sheet.rows;
-    const ry = seed.rows || {};
-    const bx0 = seed.box[0], by0 = seed.box[1], bx1 = seed.box[2];
+    const utils = sheet.utils || [];
 
-    /* ------------------------------------------------ level range + scale */
-    const pool = [];
-    rows.forEach(r => {
-      const gl = num(r.gl), inv = num(r.inv), d = depthOf(r);
-      if (gl !== null) pool.push(gl);
-      if (inv !== null) pool.push(inv);
-      if (d !== null && inv !== null) pool.push(inv);
-    });
-    const ticks = niceTicks(pool.length ? pool : [1, 8]);
+    /* ------------------------------------------------ geometry of the sheet
+       the scale is fixed at −2.000 … +8.000; only if a sheet really carries
+       levels above +8 does it extend upwards in whole metres               */
+    const dataHi = rows.reduce((m, r) => {
+      const g = num(r.gl), iv = num(r.inv);
+      return Math.max(m, g === null ? -99 : g, iv === null ? -99 : iv);
+    }, -99);
+    const topLvl = Math.max(LEVEL_MAX, Math.ceil(dataHi + 0.0001));
+    const ticks = [];
+    for (let v = LEVEL_MIN; v <= topLvl + 1e-9; v++) ticks.push(v);
     const vmin = ticks[0], vmax = ticks[ticks.length - 1];
+    const hasLabels = utils.some(u => u.type === 'label');
 
-    /* ------------------------------------------------ layout */
-    const tblX0 = REGEN[0] + 118;           // room for the row titles on the left
-    const tblX1 = Math.round(bx1);
-
-    /* ---- vertical layout of the value table: pinned to the bottom of the
-       regenerated area, so the drawing never floats in the middle ---------- */
-    const TITLE = 10.6, VAL = 8.28, ROT = 7.8;
+    /* ---- value table, pinned to the bottom of the regenerated area ------- */
+    const TITLE = 10.2, VAL = 8.4, ROT = 8.0;
+    const ROW_H = 16, ROT_H = 34;
     const ROWS_DEF = [
       { label: 'Ground Level',      rot: true,  thick: false },
       { label: 'Pipe Invert Level', rot: true,  thick: false },
       { label: 'Cover Depth',       rot: true,  thick: true },
       { label: 'Diameter',          rot: false, thick: false },
       { label: 'Slope',             rot: false, thick: false },
-      { label: 'Pipe Length',       rot: false, thick: false },
-      { label: 'Pipe Material',     rot: false, thick: true }
+      { label: 'Pipe Length',       rot: false, thick: true }
     ];
     const rowVal = (k, r, i) => {
       if (k === 0) return f3(num(r.gl));
       if (k === 1) return f3(num(r.inv));
       if (k === 2) return f3(depthOf(r));
       if (k === 3) return r.dia || '';
-      if (k === 4) { const sl = slopeOf(r, rows[i + 1]); return sl === null ? '' : (sl >= 0 ? '+' : '') + sl.toFixed(2) + '\u2030'; }
-      if (k === 5) return f1(num(r.len));
-      return r.mat || '';
+      if (k === 4) {
+        const sl = slopeOf(r, rows[i + 1]);
+        return sl === null ? '' : (sl >= 0 ? '+' : '') + sl.toFixed(2) + '\u2030';
+      }
+      return f1(num(r.len));                      // k === 5
     };
-    const rowH = ROWS_DEF.map((rw, k) => {
-      if (!rw.rot) return 17.5;
-      let longest = 0;
-      rows.forEach((r, i) => { const g = rowVal(k, r, i); if (g) longest = Math.max(longest, String(g).length); });
-      return Math.max(30, longest * 4.9 + 12);
-    });
-    const tLayout = (() => {
-      const chY = REGEN[3] - 16;
-      const tBot = chY - 20;
-      const total = rowH.reduce((a, b) => a + b, 0);
-      const top = tBot - total;
-      const tops = [];
-      let cur = top;
-      rowH.forEach(h => { tops.push(cur); cur += h; });
-      return { top, tTop: top, tBot, chY, tops };
+    /* material(s) of the reach, printed once in the material row */
+    const materials = (() => {
+      const seen = [];
+      rows.forEach(r => {
+        const m = String(r.mat || '').trim();
+        if (m && seen.indexOf(m) < 0) seen.push(m);
+      });
+      return seen;
     })();
-    /* one fixed layout for every sheet: profile on top, value table below it,
-       the drawing fills the full width of the regenerated area              */
-    const hasLabels = (sheet.utils || []).some(u => u.type === 'label');
-    const plotTop = REGEN[1] + (hasLabels ? 74 : 56);
-    const plotBottom = tLayout.top - 46;               // value table sits below
-    const plotLeft = REGEN[0] + 166;                    // left band: titles + legend
-    const plotRight = REGEN[2] - 26;
+    const rowH = ROWS_DEF.map(rw => rw.rot ? ROT_H : ROW_H);
+    const tBot = REGEN[3] - 40;                       // bottom rule of "Pipe Length"
+    const matRow = tBot + 17;                         // extra "Material" line
+    const tTotal = rowH.reduce((a, b) => a + b, 0);
+    const tTop = tBot - tTotal;
+    const tops = [];
+    let cur = tTop;
+    rowH.forEach(h => { tops.push(cur); cur += h; });
+    const chY = REGEN[3] - 10;                        // chainage row
 
-    const yFor = v => plotTop + (vmax - v) / (vmax - vmin || 1) * (plotBottom - plotTop);
+    /* ---- plot area ------------------------------------------------------- */
+    const capY = REGEN[1] + 13;                        // sheet caption
+    const callY = capY + 14;                           // air valve / washout labels
+    const nameY = callY + 26;                          // WB-x names (3 levels available)
+    const plotTop = nameY + 7;
+    const plotBottom = tTop - 30;                      // above the table
+    const plotLeft = REGEN[0] + 160;                   // room for table titles
+    const plotRight = REGEN[2] - 20;
+    const axisX = plotLeft - 34;                       // level axis
+    const tblX0 = plotLeft;                            // table starts under the plot
+    const tblRight = plotRight + 6;
+    const yFor = v => plotTop + (vmax - v) / (vmax - vmin) * (plotBottom - plotTop);
 
-    /* x positions: proportional to the pipe lengths (chainage), but every
-       station keeps a minimum column width so the table stays readable      */
+    /* ---- x positions: chainage-proportional, readable minimum width ------ */
     const chain = [];
     let acc = 0;
-    rows.forEach((r, i) => { chain.push(acc); acc += (num(r.len) || 0); });
+    rows.forEach(r => { chain.push(acc); acc += (num(r.len) || 0); });
     const totalM = acc || (rows.length - 1) || 1;
     const avail = plotRight - plotLeft;
-    let gapsPx = [];
+    const gaps = [];
     for (let i = 1; i < rows.length; i++) {
-      gapsPx.push(Math.max(52, (chain[i] - chain[i - 1]) / totalM * avail));
+      gaps.push(Math.max(58, (chain[i] - chain[i - 1]) / totalM * avail));
     }
-    let sumGap = gapsPx.reduce((a, b) => a + b, 0) || 1;
-    const k = avail / sumGap;
+    const sumGap = gaps.reduce((a, b) => a + b, 0) || 1;
+    const kk = avail / sumGap;
     const cols = [plotLeft];
-    gapsPx.forEach(g => cols.push(cols[cols.length - 1] + g * k));
+    gaps.forEach(g => cols.push(cols[cols.length - 1] + g * kk));
+    const pxPerM = avail / totalM;
 
-    /* ------------------------------------------------ axis + grid */
+    /* ================================================ sheet frame + caption (legend lower down) */
+    txt(REGEN[0] + 16, capY, 'PROFILE', { size: 10.5, weight: 'bold' });
+    txt(REGEN[0] + 96, capY, 'SECTION WB', { size: 8.4, color: '#444444' });
+    txt(REGEN[2] - 18, capY, 'V  1:100     H  1:1000',
+      { size: 8, align: 'right', color: '#444444' });
+
+    /* ================================================ level scale + grid */
     ticks.forEach(v => {
       const y = yFor(v);
-      LINE('grid', plotLeft - 18, y, plotRight, y);
-      txt(plotLeft - 24, y + 3, v.toFixed(3), { size: 8.8, align: 'right' });
+      const major = Math.abs(v % 5) < 1e-9 || v === vmax || v === vmin;
+      LINE(major ? 'grid' : 'gridV', plotLeft, y, plotRight, y);
+      txt(axisX - 8, y + 3, (v > 0 ? '+' : '') + v.toFixed(3),
+        { size: 8.6, align: 'right', weight: (v === vmax || v === vmin) ? 'bold' : 'normal' });
     });
-    /* station vertical grid lines */
-    cols.forEach(x => LINE('gridV', x, plotTop, x, plotBottom));
-    /* level axis bar + caption */
-    LINE('frame', plotLeft - 12, yFor(vmax), plotLeft - 12, yFor(vmin));
-    txt(plotLeft - 24, plotTop - 22, 'Level (m)', { size: 9.5, align: 'right', weight: 'bold' });
+    /* axis bar */
+    LINE('fig', axisX, yFor(vmax), axisX, yFor(vmin));
+    /* axis title: right-aligned in the axis gutter, above the top tick */
+    txt(axisX - 8, plotTop - 12, 'LEVEL (m)',
+      { size: 8.6, align: 'right', weight: 'bold', color: '#333333' });
 
-    /* ---------------- left band: scales + legend (fills the free margin) */
-    const bandX = REGEN[0] + 16;
-    const scaleY = plotTop + 40;
-    txt(bandX, scaleY - 6, 'SCALES', { size: 7.2, color: '#555555', weight: 'bold' });
-    /* vertical scale: short bar + caption beside it */
-    LINE('frame', bandX + 6, scaleY + 14, bandX + 6, scaleY + 44);
-    txt(bandX + 16, scaleY + 33, 'V  1 : 100', { size: 7.6 });
-    /* horizontal scale: bar below the caption */
-    LINE('frame', bandX, scaleY + 62, bandX + 34, scaleY + 62);
-    txt(bandX, scaleY + 74, 'H  1 : 1000', { size: 7.6 });
+    /* station grid lines (thin) */
+    cols.forEach(x => LINE('gridV', x, plotTop, plotBottom));
 
-    const legY = plotTop + 132;
-    txt(bandX, legY, 'LEGEND', { size: 7.2, color: '#555555', weight: 'bold' });
-    LINE('frame', bandX, legY + 16, bandX + 26, legY + 16);
-    txt(bandX + 32, legY + 19, 'Ground level', { size: 7.6 });
-    const legBand = 0.9;
-    LINE('red', bandX, legY + 32, bandX + 26, legY + 32);
-    LINE('red', bandX, legY + 32 - legBand * 5, bandX + 26, legY + 32 - legBand * 5);
-    txt(bandX + 32, legY + 35, 'Pipe', { size: 7.6 });
-    txt(bandX + 32, legY + 45, (rows[0] && rows[0].dia ? String(rows[0].dia) : 'DN'), { size: 7 });
-    LINE('grid', bandX, legY + 58, bandX + 26, legY + 58);
-    txt(bandX + 32, legY + 61, 'Level grid', { size: 7.6 });
-
-    /* ------------------------------------------------ ground + pipe */
+    /* ================================================ ground line + hatching */
     const glPts = [], invPts = [];
     rows.forEach((r, i) => {
-      const x = cols[i];
       const gl = num(r.gl), inv = num(r.inv);
-      if (gl !== null) glPts.push([x, yFor(gl)]);
-      if (inv !== null) invPts.push([x, yFor(inv)]);
+      if (gl !== null) glPts.push([cols[i], yFor(gl)]);
+      if (inv !== null) invPts.push([cols[i], yFor(inv)]);
     });
     const poly = (k, pts) => {
       for (let i = 1; i < pts.length; i++) LINE(k, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
     };
     poly('frame', glPts);
-    /* ground hatching (small ticks above the line, like the source drawing) */
     for (let i = 1; i < glPts.length; i++) {
       const [xa, ya] = glPts[i - 1], [xb, yb] = glPts[i];
-      const n = Math.max(2, Math.round(Math.abs(xb - xa) / 14));
+      const n = Math.max(2, Math.round(Math.abs(xb - xa) / 13));
       for (let t = 1; t < n; t++) {
         const x = xa + (xb - xa) * t / n, y = ya + (yb - ya) * t / n;
-        LINE('gridV', x, y, x + 3.5, y - 3.5);
-        LINE('gridV', x + 3.5, y - 3.5, x + 5, y);
+        LINE('line', x, y, x + 2.6, y - 3.2);          // single ground hatch tick
       }
     }
+
+    /* ================================================ pipe (invert + band) */
+    const diaText = rows[0] && rows[0].dia ? String(rows[0].dia) : 'DN';
     if (invPts.length > 1) {
       poly('red', invPts);
-      /* pipe band: bottom line offset by the diameter */
       const dia = diaMM(rows[0].dia) / 1000;
-      const dy = Math.abs(yFor(0) - yFor(1)) * dia;
+      const dy = Math.max(2.5, Math.abs(yFor(0) - yFor(1)) * dia);
       poly('red', invPts.map(p => [p[0], p[1] - dy]));
+      /* invert tags: right under the crown line, never clipped by a mast */
+      let lastRight = -1e9;
+      rows.forEach((r, i) => {
+        const inv = num(r.inv);
+        if (inv === null) return;
+        const s = f3(inv), w = 9 * 0.52 * s.length;
+        const x = cols[i];
+        let left = i === 0 ? x + 5 : x - w / 2;
+        if (left < lastRight + 6) left = lastRight + 6;
+        txt(left, yFor(inv) - 8, s, { size: 8.4 });
+        reserve([left, yFor(inv) - 13, left + w, yFor(inv) - 2]);
+        lastRight = left + w;
+      });
     }
 
-    /* ------------------------------------------------ station masts */
-    const labelY = plotTop - 14;
-    let lastInv = -1e9;
+    /* ================================================ utilities */
+    const LABEL_SZ = 8.4;
+    const stubXs = [];
+    const callouts = [];
+    utils.forEach(u => {
+      /* utilities may point at a station that no longer has a row */
+      const i = Math.min(rows.length - 1, Math.max(0, stIdx(Number(u.station))));
+      let x = cols[i] + (num(u.off) || 0) * pxPerM;
+      if (u.type === 'label') { callouts.push({ x: x, text: u.text }); return; }
+      /* keep clear of masts, of other stubs and of the plot edges */
+      for (let guard = 0; guard < 16; guard++) {
+        const nearMast = cols.some(cx => Math.abs(cx - x) < 16);
+        const nearStub = stubXs.some(px => Math.abs(px - x) < 24);
+        if (!nearMast && !nearStub) break;
+        x += 22;
+      }
+      x = Math.min(x, plotRight - 26);
+      stubXs.push(x);
+
+      const glv = num(rows[i].gl);
+      const yTop = glv !== null ? yFor(glv) : plotTop;
+      const lvl = num(u.level);
+      const R = 5.4, H = 4;                              // pipe radius / connector
+      const bandTop = invPts.length
+        ? yFor(num(rows[0].inv) - diaMM(rows[0].dia) / 1000) : plotBottom;
+      const sy = Math.min(yTop + R + 9, Math.max(plotTop + 26, bandTop - 24));
+      if (sy - R > yTop + 2) LINE('frame', x, yTop, x, sy - R);   // connector
+
+      /* --- utility pipe, drawn as a section: outer wall + bore (annulus) --- */
+      POLY('fig', arcPts(x, sy, R, 0, Math.PI * 2, 18), true);
+      POLY('line', arcPts(x, sy, R * 0.52, 0, Math.PI * 2, 14), true);
+      reserve([x - R, sy - R, x + R, sy + R]);
+      /* label hangs below the pipe, reading bottom-up (never across it) */
+      const wLab = tw(u.text, 8.2) + 3;
+      let yEnd = sy + R + wLab + 6;
+      const lx = x + R + 4;
+      for (let g2 = 0; g2 < 8; g2++) {
+        const box = [lx, yEnd - wLab, lx + 8.6, yEnd];
+        if (!hits(box)) { reserve(box); break; }
+        yEnd += 22;
+      }
+      vcell(lx, yEnd, u.text, { size: 8.2, weight: 'bold' });
+      if (lvl !== null) txt(x - R - 3, sy + 3, f3(lvl), { size: 7.8, align: 'right' });
+    });
+    /* air valves / washouts / bridge names above the masts */
+    callouts.forEach(c => {
+      const w = tw(c.text, 8.4) + 8;
+      const left = Math.min(Math.max(c.x - w / 2, plotLeft), plotRight - w);
+      reserve([left, callY - 8, left + w, callY + 2]);
+      txt(left + w / 2, callY, c.text, { size: 8.4, align: 'center', weight: 'bold' });
+      LINE('line', c.x, callY + 3, c.x, plotTop - 2);
+    });
+
+    /* ================================================ station masts + names */
     rows.forEach((r, i) => {
-      const st = sts[i];
       const x = cols[i];
       const gl = num(r.gl);
-      txt(x - 7, labelY - (i % 2 ? 11 : 0), 'WB-' + stNo(i), { size: 8.28 });
-      LINE('frame', x, labelY + 4, x, gl !== null ? yFor(gl) : plotBottom);
-      const inv = num(r.inv);
-      if (inv !== null) {
-        /* keep the invert tags from colliding when columns are narrow */
-        const w = 8.28 * 0.52 * f3(inv).length, yv = yFor(inv) - 7;
-        let left = (i === 0) ? x + 4 : x - w / 2;
-        if (left < lastInv + 5) left = lastInv + 5;
-        txt(left, yv, f3(inv), { size: 8.28 });
-        lastInv = left + w;
+      const glY = gl !== null ? yFor(gl) : plotBottom;
+      LINE('frame', x, plotTop, x, glY);
+    });
+    rows.forEach((r, i) => {
+      const x = cols[i];
+      const label = 'WB-' + stNo(i);
+      const w = tw(label, 8.4);
+      const last = i === rows.length - 1;
+      const centre = Math.min(Math.max(x, plotLeft + w / 2), plotRight - w / 2);
+      let bx = Math.max(plotLeft, Math.min(centre - w / 2, plotRight - w));
+      let y = nameY;
+      for (const cand of [nameY - 9, nameY, nameY - 18]) {
+        y = cand;
+        if (!hits([bx, cand - 8, bx + w, cand + 2])) break;
       }
+      reserve([bx, y - 8, bx + w, y + 2]);
+      txt(bx, y, label, { size: 8.4, weight: 'bold' });
     });
 
-    /* ------------------------------------------------ utilities */
-    const spanM = totalM;
-    const pxPerM = avail / spanM;
-    const labRows = [];
-    /* stubs that share a station get spread sideways so the labels stay apart */
-    const seenAt = {};
-    let rightStack = 0;
-    const stubXs = [];
-    (sheet.utils || []).forEach((u, idx) => {
-      const key = String(u.station) + '|' + (u.type === 'label' ? 'L' : 'C');
-      const k2 = String(u.station);
-      seenAt[k2] = (seenAt[k2] || 0) + (u.type === 'label' ? 0 : 1);
-      const uidx = seenAt[k2] - 1;
-      void key;
-      const i = Math.max(0, stIdx(Number(u.station)));
-      let x = cols[i] + (num(u.off) || 0) * pxPerM + (u.type === 'label' ? 0 : uidx * 17);
-      /* never leave the plot: stack call-outs that would fall outside */
-      const lim = plotRight - 16;
-      if (x > lim) { x = Math.max(plotLeft + 6, lim - rightStack * 17); rightStack++; }
-      if (x < plotLeft + 6) x = plotLeft + 6;
-      if (!ok(x, labelY)) return;
-      if (u.type === 'label') {
-        labRows.push({ x: x, text: u.text });
-        return;
-      }
-      /* never land on a station mast / level-axis value; keep stubs apart too */
-      for (let guard = 0; guard < 12; guard++) {
-        const nearMast = cols.some(cx => Math.abs(cx - x) < 14);
-        const nearStub = stubXs.some(px => Math.abs(px - x) < 18);
-        if (!nearMast && !nearStub) break;
-        x += 18;
-      }
-      if (x > plotRight - 16) x = plotRight - 30;
-      const lvl = num(u.level);
-      /* ground level at that station (for the stub's top) */
-      const gi2 = stIdx(Number(u.station));
-      const glv = gi2 >= 0 ? num(rows[gi2].gl) : null;
-      const yTop = glv !== null ? yFor(glv) : plotTop;
-      const yBot = lvl !== null ? yFor(lvl) : yTop + 46;
-      stubXs.push(x);
-      LINE('frame', x, yTop, x, yBot);
-      /* the call-out label hangs from the ground line (like the source drawing) */
-      const labLen = (String(u.text).length + 1) * 4.7;
-      vcell(x + 9, yTop + 9 + labLen, ' ' + u.text, { size: 8.28 });
-      if (lvl !== null) {
-        pen('frame', [x, yBot, x + 4, yBot + 7, x - 4, yBot + 7, x, yBot]);
-        txt(x - 7, yBot - 1, f3(lvl), { size: 8.28, align: 'right' });
-      }
-    });
-    labRows.forEach((l, i) => txt(l.x, labelY - 36 - (i % 3) * 11, l.text, { size: 9.2, align: 'center' }));
+    /* ================================================ legend + data summary
+       the band under the pipe is free: fill it with the legend (left) and a
+       short data summary (right) instead of leaving the sheet empty          */
+    (function notes() {
+      /* tuck the strip directly under the pipe; if the pipe is deep, keep it
+         clear of the value table */
+      const invsAll = rows.map(r => num(r.inv)).filter(v => v !== null);
+      const bandLow = invsAll.length
+        ? yFor(Math.min.apply(null, invsAll) - diaMM(rows[0].dia) / 1000) : plotTop + 80;
+      const by = Math.min(plotBottom - 104, Math.max(bandLow + 34, plotTop + 130));
+      const bh = 84;
 
-    /* ------------------------------------------------ value table */
-    const bounds = cols.slice();
-    const slopeTxt = (r, i) => {
-      const sl = slopeOf(r, rows[i + 1]);
-      return sl === null ? '' : (sl >= 0 ? '+' : '') + sl.toFixed(2) + '\u2030';
-    };
+      /* ---------- legend (left) ---------- */
+      const bx = plotLeft + 10, bw = 330;
+      LINE('line', bx, by, bx + bw, by);
+      LINE('line', bx, by + bh, bx + bw, by + bh);
+      LINE('line', bx, by, bx, by + bh);
+      LINE('line', bx + bw, by, bx + bw, by + bh);
+      txt(bx + 12, by + 15, 'LEGEND', { size: 7.4, weight: 'bold', color: '#555555' });
 
-    const tblRight = Math.round(plotRight + 8);
-    /* vertical rules */
-    LINE('fig', tblX0, tLayout.tTop, tblRight, tLayout.tTop);
+      const c1 = bx + 12, c2 = bx + 186, r1 = by + 32, r2 = by + 53, r3 = by + 74;
+      LINE('frame', c1, r1, c1 + 26, r1);
+      for (let i = 0; i < 4; i++) LINE('line', c1 + 4 + i * 6, r1, c1 + 5.6 + i * 6, r1 - 3.4);
+      txt(c1 + 34, r1 + 3, 'Ground level', { size: 7.8 });
+
+      LINE('red', c1, r2 - 2, c1 + 26, r2 - 2);
+      LINE('red', c1, r2 + 2, c1 + 26, r2 + 2);
+      txt(c1 + 34, r2 + 3, 'Main pipe  ' + diaText, { size: 7.8 });
+
+      const sx0 = c1 + 12, sy0 = r3;
+      POLY('fig', arcPts(sx0, sy0, 5, 0, Math.PI * 2, 16), true);
+      POLY('line', arcPts(sx0, sy0, 2.6, 0, Math.PI * 2, 12), true);
+      txt(c1 + 34, r3 + 3, 'Utility pipe', { size: 7.8 });
+
+      LINE('frame', c2, r1, c2, r1 + 11);
+      txt(c2 + 24, r1 + 3, 'Station (WB)', { size: 7.8 });
+      LINE('grid', c2, r2 - 2, c2 + 22, r2 - 2);
+      txt(c2 + 24, r2 + 3, 'Level grid', { size: 7.8 });
+      txt(c2, r3 + 3, 'V 1:100   H 1:1000', { size: 7.8 });
+
+      /* ---------- data summary (right) ---------- */
+      const gls = [], invs = [], dps = [];
+      rows.forEach(r => {
+        const g = num(r.gl), iv = num(r.inv), d = depthOf(r);
+        if (g !== null) gls.push(g);
+        if (iv !== null) invs.push(iv);
+        if (d !== null) dps.push(d);
+      });
+      const mn = a => a.length ? Math.min.apply(null, a) : null;
+      const mx = a => a.length ? Math.max.apply(null, a) : null;
+      const nSt = rows.length;
+      const totL = chainage(sheet, nSt - 1) + (num(rows[nSt - 1].len) || 0);
+      const sw = 300, sx = plotRight - sw;
+      LINE('line', sx, by, sx + sw, by);
+      LINE('line', sx, by + bh, sx + sw, by + bh);
+      LINE('line', sx, by, sx, by + bh);
+      LINE('line', sx + sw, by, sx + sw, by + bh);
+      txt(sx + 12, by + 15, 'SUMMARY', { size: 7.4, weight: 'bold', color: '#555555' });
+      const items = [
+        ['Stations', nSt + '   (WB-' + stNo(0) + ' … WB-' + stNo(nSt - 1) + ')'],
+        ['Total length', f1(totL) + ' m'],
+        ['Ground level', f3(mn(gls)) + ' … ' + f3(mx(gls)) + ' m'],
+        ['Invert level', f3(mn(invs)) + ' … ' + f3(mx(invs)) + ' m'],
+        ['Cover depth', f3(mn(dps)) + ' … ' + f3(mx(dps)) + ' m']
+      ];
+      items.forEach((it, i) => {
+        const yy = by + 32 + i * 12.5;
+        txt(sx + 12, yy, it[0], { size: 7.8, color: '#555555' });
+        txt(sx + sw - 12, yy, it[1], { size: 7.8, align: 'right', weight: 'bold' });
+      });
+    })();
+
+    /* ================================================ value table */
+    LINE('fig', tblX0, tTop, tblRight, tTop);
     ROWS_DEF.forEach((rw, k) => {
-      const y = tLayout.tops[k] + rowH[k];
-      LINE(rw.thick ? 'fig' : 'line', tblX0, y, tblRight, y);
+      LINE(rw.thick ? 'fig' : 'line', tblX0, tops[k] + rowH[k], tblRight, tops[k] + rowH[k]);
     });
-    /* row titles */
+    LINE('line', tblX0, matRow + 5, tblRight, matRow + 5);
     ROWS_DEF.forEach((rw, k) => {
-      const base = tLayout.tops[k] + (rw.rot ? 13 : 12.2);
+      const base = tops[k] + (rw.rot ? 12.5 : 11.6);
       txt(tblX0 - 8, base, rw.label, { size: TITLE, align: 'right', weight: 'bold' });
     });
-    /* values */
+    txt(tblX0 - 8, matRow, 'Material', { size: TITLE, align: 'right', weight: 'bold' });
     ROWS_DEF.forEach((rw, k) => {
-      const top = tLayout.tops[k], bot = top + rowH[k];
       rows.forEach((r, i) => {
         const g = rowVal(k, r, i);
         if (!g) return;
-        const x = bounds[i] + (i === 0 ? 5 : 3);
-        if (rw.rot) vcell(x, bot - 5, g, { size: ROT });
+        if (rw.rot) {
+          /* rotated values keep 3 pt clear of the rules above/below their row */
+          const wv = tw(g, ROT);
+          let sz = ROT;
+          if (wv > rowH[k] - 7) sz = Math.max(6.4, ROT * (rowH[k] - 7) / wv);
+          const wv2 = tw(g, sz);
+          vcell(cols[i] + (i === 0 ? 9 : 3), tops[k] + Math.min(rowH[k] - 4, wv2 + 4), g, { size: sz });
+        }
       });
     });
     for (let i = 0; i < rows.length - 1; i++) {
-      const mid = (bounds[i] + bounds[i + 1]) / 2;
+      const mid = (cols[i] + cols[i + 1]) / 2 + (i === 0 ? 9 : 0);   // clear of the row titles
+      const room = cols[i + 1] - cols[i] - 12;
       ROWS_DEF.forEach((rw, k) => {
         if (rw.rot) return;
         const g = rowVal(k, rows[i], i);
-        if (g) cell(mid, tLayout.tops[k] + rowH[k] - 6, g, { size: VAL });
+        if (!g) return;
+        const est = String(g).length * VAL * 0.5;            // rough text width
+        if (est > room) cell(mid, tops[k] + rowH[k] - 5.5, g, { size: Math.max(6.6, VAL * room / est) });
+        else cell(mid, tops[k] + rowH[k] - 5.5, g, { size: VAL });
       });
     }
-
-    /* ------------------------------------------------ chainage row */
-    const chY = tLayout.chY;
+    /* one material line for the whole reach */
+    if (materials.length) {
+      txt(tblX0 + 6, matRow, materials.join('   ·   '), { size: VAL });
+    }
     txt(tblX0 - 8, chY, 'Distance (m)', { size: TITLE, align: 'right', weight: 'bold' });
     LINE('fig', tblX0, chY + 7, tblRight, chY + 7);
     rows.forEach((r, i) => {
-      cell(bounds[i], chY - 1, i === 0 ? '0' : f1(chainage(sheet, i)), { size: VAL });
+      const t = i === 0 ? '0' : f1(chainage(sheet, i));
+      if (i === 0) txt(cols[i] + 4, chY - 1, t, { size: VAL });
+      else cell(cols[i], chY - 1, t, { size: VAL });
     });
 
     return {
       draw: draw, text: text, regen: REGEN,
-      box: [Math.min(REGEN[0], bx0 - 60), REGEN[1], REGEN[2], REGEN[3]],
+      box: [REGEN[0], REGEN[1], REGEN[2], REGEN[3]],
       plot: [plotLeft, plotTop, plotRight, plotBottom],
-      ticks: ticks, vmin: vmin, vmax: vmax,
+      ticks: ticks, vmin: vmin, vmax: vmax, rowTitles: [],
       slopeOf: slopeOf, depthOf: depthOf, f3: f3, f1: f1, num: num
     };
   }
