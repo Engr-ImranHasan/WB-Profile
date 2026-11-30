@@ -15,8 +15,13 @@ window.APP = (function () {
     fig:   { color: '#000000', width: 1.6 },   // thick table rules / outer frame
     line:  { color: '#3c3c3c', width: 0.35 },  // thin table rules
     thick: { color: '#000000', width: 1.2 },   // kept for older documents
-    grid:  { color: '#c8c8c8', width: 0.2 },   // level rules
+    grid:  { color: '#c8c8c8', width: 0.2 },   // level rules (kept for old docs)
     gridV: { color: '#dcdcdc', width: 0.16 },  // station lines + hatching
+    /* level grid: HORIZONTAL DOTTED lines; dash = [on, off, on, off] in pt */
+    dash:     { color: '#9a9a9a', width: 0.35, dash: [1.1, 2.2] },
+    dashZero: { color: '#555555', width: 0.5,  dash: [1.6, 1.9] },   // ±0.000 line
+    lead:     { color: '#333333', width: 0.4,  dash: [1.0, 1.8] },   // utility leader
+    dotm:     { color: '#3a3a3a', width: 0.7,  dash: [1.6, 1.6] },   // utility rail (dotted)
     red:   { color: '#e00000', width: 1.15 },  // pipe + invert band
     blue:  { color: '#0000ff', width: 0.9 }
   };
@@ -57,8 +62,8 @@ window.APP = (function () {
       if (!sd) return;
       const rows = sd.stations.map((st, i) => ({
         gl: st.gl, inv: st.inv,
-        len: sd.lengths[i] !== undefined ? sd.lengths[i] : '',
-        dia: sd.diaText || ('DN' + Math.round((sd.rows && sd.rows.dia ? sd.rows.dia / 100 : 600) * 10) * 10),
+        len: st.len !== undefined && st.len !== null ? st.len : '',
+        dia: st.dia || 'DN1200',
         wall: '', mat: 'GRP', depth: ''
       }));
       sheetsData[num] = {
@@ -66,7 +71,7 @@ window.APP = (function () {
         utils: (sd.utils || []).map(u => ({
           type: u.type, text: u.text, station: u.station,
           dia: u.dia === null || u.dia === undefined ? null : u.dia,
-          wall: '', off: u.off, level: u.level
+          wall: '', off: u.off, level: u.level, gl: null
         }))
       };
     });
@@ -116,6 +121,14 @@ window.APP = (function () {
      really has rows / utils and that each row is an object (an undefined row or
      a row without `len` used to stop the whole app from starting)            */
   function sanitiseDoc(d, fresh) {
+    d.project = Object.assign({}, fresh.project, d.project || {});
+    d.cover = Object.assign({}, fresh.cover, d.cover || {});
+    d.sheets = Object.assign({}, fresh.sheets, d.sheets || {});
+    Object.keys(fresh.sheets).forEach(num => {
+      d.sheets[num] = Object.assign({}, fresh.sheets[num], d.sheets[num] || {});
+      if (!Array.isArray(d.sheets[num].title)) d.sheets[num].title = (fresh.sheets[num].title || []).slice();
+    });
+    if (!Array.isArray(d.schedule)) d.schedule = (fresh.schedule || []).slice();
     d.sheetData = d.sheetData || {};
     Object.keys(fresh.sheetData).forEach(num => {
       const good = fresh.sheetData[num];
@@ -139,10 +152,12 @@ window.APP = (function () {
           dia: u.dia === undefined || u.dia === null || u.dia === '' ? null : u.dia,
           wall: u.wall === undefined || u.wall === null || u.wall === '' ? '' : u.wall,
           off: u.off === undefined || u.off === null ? 0 : u.off,
-          level: u.level === undefined || u.level === null || u.level === '' ? null : u.level
+          level: u.level === undefined || u.level === null || u.level === '' ? null : u.level,
+          /* ground level is the other half of the invert (see utilEditor) */
+          gl: u.gl === undefined || u.gl === null || u.gl === '' ? null : u.gl
         }));
     });
-    if (d.useGenerator === undefined) d.useGenerator = true;
+    d.useGenerator = true;            // the data table is the only source now
     d.version = 2;
     d.overrides = d.overrides && typeof d.overrides === 'object' ? d.overrides : {};
     return d;
@@ -234,18 +249,22 @@ window.APP = (function () {
     const doc = state.doc;
     const [name, slotStr] = key.split('#');
     const slot = parseInt(slotStr, 10) || 0;
-    if (name === 'coverTitle') return (doc.cover.title || [])[slot];
-    if (name === 'coverDate') return doc.cover.date;
+    /* every lookup is defensive: a saved document from an older build may be
+       missing whole blocks (cover / project / sheets) and must still open    */
+    const project = doc.project || {};
+    const cover = doc.cover || {};
+    if (name === 'coverTitle') return (cover.title || [])[slot];
+    if (name === 'coverDate') return cover.date;
     if (page.sheet === null) return null;
-    const sh = doc.sheets[page.sheet] || {};
+    const sh = (doc.sheets || {})[page.sheet] || {};
     switch (name) {
-      case 'contractTitle': return (doc.project.contractTitle || [])[slot];
-      case 'employer': return (doc.project.employer || [])[slot];
-      case 'drawingTitle': return (sh.title || [])[slot];
-      case 'drawingNumber': return sh.number;
-      case 'date': return sh.date;
-      case 'revision': return sh.revision;
-      default: return doc.project[name];
+      case 'contractTitle': return Array.isArray(project.contractTitle) ? project.contractTitle[slot] : project.contractTitle;
+      case 'employer': return Array.isArray(project.employer) ? project.employer[slot] : project.employer;
+      case 'drawingTitle': return Array.isArray(sh.title) ? sh.title[slot] : sh.title;
+      case 'drawingNumber': return sh.number === undefined ? '' : sh.number;
+      case 'date': return sh.date === undefined ? '' : sh.date;
+      case 'revision': return sh.revision === undefined ? '' : sh.revision;
+      default: return project[name];
     }
   }
 

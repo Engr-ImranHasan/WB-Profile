@@ -166,6 +166,12 @@ window.EXPORTER = (function () {
           const rgb = hex2rgb(pst.color);
           pdf.setDrawColor(rgb[0], rgb[1], rgb[2]);
           pdf.setLineWidth(pst.width);
+          /* dotted level lines / leaders keep their dash pattern in the PDF */
+          if (pst.dash && pdf.setLineDashPattern) {
+            try { pdf.setLineDashPattern(pst.dash, 0); } catch (e) {}
+          } else if (pdf.setLineDashPattern) {
+            try { pdf.setLineDashPattern([], 0); } catch (e) {}
+          }
           geo.gen.draw[pen].forEach(poly => {
             const pts = [];
             for (let i = 0; i + 1 < poly.length; i += 2) pts.push([poly[i], poly[i + 1]]);
@@ -194,21 +200,29 @@ window.EXPORTER = (function () {
 
   function dxfColor(hex) { return DXF_COLORS[(hex || '#000000').toLowerCase()] || 7; }
   function dxfText(s) {
-    return String(s).replace(/\\/g, '\\\\').replace(/\r/g, '')
+    let out = String(s).replace(/\\/g, '\\\\').replace(/\r/g, '')
       .replace(/\n/g, '\\P').replace(/%%/g, '%');
+    /* non-ASCII (Ø, ·, ‰ …) is written as the DXF unicode escape so every CAD
+       reads it correctly, whatever the file code page is                    */
+    out = out.replace(/[^\x00-\x7F]/g, '?');
+    return out;
   }
 
   /* DXF text: nudge so it sits on the same baseline as the drawing */
-  /* plain-ASCII fallbacks: R12 readers cannot render Unicode glyphs */
+  /* plain-ASCII fallbacks: R12 readers render these everywhere (the arc
+     symbols use the %%c / %%d codes, the rest is spelled out)            */
   function dxfEscape(s) {
     return String(s)
-      .replace(/\u00d8|Ø/g, '%%c')
-      .replace(/\u2030/g, '%%p')          // per-mille: '%%p' renders as the sign
-      .replace(/\u00b1/g, '%%p')
-      .replace(/\u00b0/g, '%%d')
+      .replace(/\u00d8|Ø/g, '%%c')                        // diameter
+      .replace(/\u2030/g, 'o/oo')                          // per mille
+      .replace(/\u00b0/g, '%%d')                           // degree
+      .replace(/\u00b1/g, '+/-')
       .replace(/[\u2013\u2014]/g, '-')
+      .replace(/\u00b7|\u2022|\u00b0/g, '-')             // middle dot / bullet
+      .replace(/\u2026/g, '...')
       .replace(/[\u2018\u2019]/g, "'")
       .replace(/[\u201c\u201d]/g, '"')
+      .replace(/\u00a0/g, ' ')
       .replace(/\\/g, '\\\\');
   }
 
@@ -216,15 +230,23 @@ window.EXPORTER = (function () {
   function penWeight(layer) {
     if (!A.PENS) return null;
     if (layer.indexOf('GEN-') === 0) {
-      const p = A.PENS[layer.slice(4).toLowerCase()];
+      const key = layer.slice(4).replace(/-DASH$/, '').toLowerCase();
+      const p = A.PENS[key];
       if (p && p.width) return Math.max(0, Math.round((p.width - 0.25) * 100));
     }
     return null;
   }
+  /* dashed pens get a real DASHED linetype on their own layer */
+  function layerNameFor(penName) {
+    const pst = A.PENS[penName];
+    return 'GEN-' + penName.toUpperCase() + (pst && pst.dash ? '-DASH' : '');
+  }
+
   function polylineEnt(out, pts, layer, closed, color) {
     const w = penWeight(layer);
     out.push('0', 'POLYLINE', '8', layer, '66', '1', '70', closed ? '1' : '0', '62', String(color),
       '370', String(w === null ? 25 : w));
+    if (/-DASH$/.test(layer)) out.push('6', 'DASHED');
     out.push('10', '0', '20', '0', '30', '0');
     for (const [x, y] of pts) out.push('0', 'VERTEX', '8', layer, '10', fmt(x), '20', fmt(y), '30', '0');
     out.push('0', 'SEQEND', '8', layer);
@@ -240,7 +262,7 @@ window.EXPORTER = (function () {
     if (t.rot) {
       out.push('0', 'TEXT', '8', 'TEXT', '62', String(dxfColor(t.color)),
         '10', fmt(x), '20', fmt(y), '30', '0', '40', fmt(h),
-        '1', dxfEscape(t.text),
+        '1', dxfText(dxfEscape(t.text)),
         '50', fmt(t.rot), '72', '0', '41', fmt(t.ratio || 1),
         '11', fmt(x), '21', fmt(y), '31', '0', '73', '2');
     } else {
@@ -248,7 +270,7 @@ window.EXPORTER = (function () {
       const align = ga === 'center' ? '1' : (ga === 'right' ? '2' : '0');
       out.push('0', 'TEXT', '8', 'TEXT', '62', String(dxfColor(t.color)),
         '10', fmt(x), '20', fmt(y), '30', '0', '40', fmt(h),
-        '1', dxfEscape(t.text),
+        '1', dxfText(dxfEscape(t.text)),
         '50', '0', '72', align, '41', fmt(t.ratio || 1),
         '11', fmt(x), '21', fmt(y), '31', '0', '73', '2');
     }
@@ -275,6 +297,7 @@ window.EXPORTER = (function () {
     /* header ------------------------------------------------------- */
     push('0', 'SECTION', '2', 'HEADER');
     push('9', '$ACADVER', '1', 'AC1009');
+    push('9', '$DWGCODEPAGE', '3', 'ANSI_1252');
     push('9', '$INSBASE', '10', '0', '20', '0', '30', '0');
     push('9', '$EXTMIN', '10', '0', '20', '0', '30', '0');
     push('9', '$EXTMAX', '10', fmt(ox), '20', fmt(D.h + 40), '30', '0');
@@ -290,14 +313,22 @@ window.EXPORTER = (function () {
     });
     layers['TEXT'] = 7;
     layers['BORDER'] = 7;
+    /* every generated pen gets its own layer (dotted ones end in -DASH) */
+    Object.keys(A.PENS).forEach(penName => {
+      const pst = A.PENS[penName];
+      layers[layerNameFor(penName)] = dxfColor(pst.color);
+    });
 
-    push('0', 'TABLE', '2', 'LTYPE', '70', '1');
+    push('0', 'TABLE', '2', 'LTYPE', '70', '2');
     push('0', 'LTYPE', '2', 'CONTINUOUS', '70', '0', '3', 'Solid line', '72', '65', '73', '0', '40', '0');
+    push('0', 'LTYPE', '2', 'DASHED', '70', '0', '3', 'Dashed __ __ __', '72', '65', '73', '2',
+      '40', '4.0', '49', '2.0', '49', '-2.0');
     push('0', 'ENDTAB');
 
     push('0', 'TABLE', '2', 'LAYER', '70', String(Object.keys(layers).length));
     Object.keys(layers).forEach(name => {
-      push('0', 'LAYER', '2', name, '70', '0', '62', String(layers[name]), '6', 'CONTINUOUS');
+      push('0', 'LAYER', '2', name, '70', '0', '62', String(layers[name]),
+        '6', /-DASH$/.test(name) ? 'DASHED' : 'CONTINUOUS');
     });
     push('0', 'ENDTAB');
 
@@ -369,7 +400,7 @@ window.EXPORTER = (function () {
       if (geo.gen) {
         Object.keys(geo.gen.draw).forEach(penName => {
           const pst = A.PENS[penName] || A.PENS.frame;
-          const layer = 'GEN-' + penName.toUpperCase();
+          const layer = layerNameFor(penName);
           const color = dxfColor(pst.color);
           geo.gen.draw[penName].forEach(poly => {
             const pts = [];

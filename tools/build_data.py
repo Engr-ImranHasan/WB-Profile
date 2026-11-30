@@ -168,10 +168,13 @@ for idx, p in enumerate(out_pages):
         'schedule': [r['cells'] for r in p['fields']['_schedule']['rows']],
     })
 
+for p in out_pages:
+    pass
+
 data = {'w': D['w'], 'h': D['h'], 'styles': D['styles'], 'fonts': D['fonts'],
         'images': D['images'], 'sheets': sheets, 'pages': out_pages}
 
-js = '/* Auto-generated from the source PDF (V4 Profile of Trunk Main WB Section). */\n'
+js = '/* Auto-generated from the source PDFs (Profile of Trunk Main WB, rev 2, 26/11/2026). */\n'
 js += 'window.PROFILE_DATA=' + json.dumps(data, separators=(',', ':')) + ';\n'
 open(OUT + '/js/data.js', 'w').write(js)
 

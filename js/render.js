@@ -62,6 +62,7 @@ window.RENDER = (function () {
       if (!d) return;
       const p = el('path', { d: d, fill: 'none', stroke: pst.color, 'stroke-width': pst.width,
         'stroke-linejoin': 'round' });
+      if (pst.dash) p.setAttribute('stroke-dasharray', pst.dash.join(' '));
       g.appendChild(p);
     });
   }

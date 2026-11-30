@@ -142,8 +142,8 @@ body {
 }
 .sec[open] > summary { border-bottom-color: var(--line); }
 .sec > summary::-webkit-details-marker { display: none; }
-.sec > summary::after { content: "▾"; color: var(--muted); font-size: 11px; }
-.sec[open] > summary::after { content: "▴"; }
+/* no expand arrows: the panel headers stay plain (item asked for by the user) */
+.sec > summary::after { content: none; }
 .sec > *:not(summary) { margin: 10px 12px; }
 
 .field { display: block; margin-bottom: 9px; }

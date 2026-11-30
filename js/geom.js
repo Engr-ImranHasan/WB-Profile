@@ -119,7 +119,7 @@ window.GEOM = (function () {
   function build(pidx) {
     const page = A.DATA.pages[pidx];
     if (page.sheet === null) return null;
-    if (A.state.doc && A.state.doc.useGenerator === false) return null;
+    /* the profile is always generated from the data table (no switch any more) */
     const seed = SEED[page.sheet];
     const sheet = A.getSheetData(page.sheet);
     if (!seed || !sheet || !sheet.stations || !sheet.stations.length) return null;
@@ -170,20 +170,31 @@ window.GEOM = (function () {
       sts.push({ no: prev.no + 1, x: prev.x + 60 });
     }
     const stNo = i => (sts[i] ? sts[i].no : i + 1);
-    const stIdx = no => { const k = sts.findIndex(s => s.no === no); return k < 0 ? 0 : k; };
+    const stIdx = no => { const k = sts.findIndex(s => String(s.no) === String(no)); return k < 0 ? 0 : k; };
     const rows = sheet.rows;
     const utils = sheet.utils || [];
 
     /* ------------------------------------------------ geometry of the sheet
-       the scale is fixed at −2.000 … +8.000; only if a sheet really carries
-       levels above +8 does it extend upwards in whole metres               */
-    const dataHi = rows.reduce((m, r) => {
+       The vertical scale is the drawing scale itself: 1 : 100, i.e. 28.35 pt
+       for every metre of LEVEL and exactly the same 28.35 pt for every metre of
+       pipe diameter — a DN1200 + 30 mm wall is 35.7 pt thick, a DN300 10.2 pt.
+       The level range therefore follows the data (never a fixed −2…+8 window)
+       and the plot is made tall enough to hold it without moving the scale.  */
+    const PT_PER_M = 28.35;                     // 1 : 100 on a 1/72" grid
+    /* level range of the data (ground, invert, pipe soffit, ±0.000, and every
+       utility level) → whole-metre rulings for the axis                    */
+    const lvls = [];
+    rows.forEach(r => {
       const g = num(r.gl), iv = num(r.inv);
-      return Math.max(m, g === null ? -99 : g, iv === null ? -99 : iv);
-    }, -99);
-    const topLvl = Math.max(LEVEL_MAX, Math.ceil(dataHi + 0.0001));
+      if (g !== null) lvls.push(g);
+      if (iv !== null) { lvls.push(iv); lvls.push(iv - outerM(r)); }
+    });
+    utils.forEach(u => { const v = num(u.level); if (v !== null) lvls.push(v - 0.6); });
+    lvls.push(0);
+    const topLvl = Math.ceil(Math.max.apply(null, lvls));
+    const botLvl = Math.floor(Math.min.apply(null, lvls));
     const ticks = [];
-    for (let v = LEVEL_MIN; v <= topLvl + 1e-9; v++) ticks.push(v);
+    for (let v = botLvl; v <= topLvl + 1e-9; v++) ticks.push(+v.toFixed(3));
     const vmin = ticks[0], vmax = ticks[ticks.length - 1];
     const hasLabels = utils.some(u => u.type === 'label');
 
@@ -219,27 +230,38 @@ window.GEOM = (function () {
       return seen;
     })();
     const rowH = ROWS_DEF.map(rw => rw.rot ? ROT_H : ROW_H);
-    const tBot = REGEN[3] - 40;                       // bottom rule of "Pipe Length"
-    const matRow = tBot + 17;                         // extra "Material" line
     const tTotal = rowH.reduce((a, b) => a + b, 0);
-    const tTop = tBot - tTotal;
-    const tops = [];
-    let cur = tTop;
-    rowH.forEach(h => { tops.push(cur); cur += h; });
-    const chY = REGEN[3] - 10;                        // chainage row
 
     /* ---- plot area ------------------------------------------------------- */
-    const capY = REGEN[1] + 13;                        // sheet caption
-    const callY = capY + 14;                           // air valve / washout labels
-    const nameY = callY + 26;                          // WB-x names (3 levels available)
-    const plotTop = nameY + 7;
-    const plotBottom = tTop - 30;                      // above the table
-    const plotLeft = REGEN[0] + 160;                   // room for table titles
+    const capY = REGEN[1] + 13;                       // sheet caption
+    const callY = capY + 13;                          // air valve / washout labels
+    const nameY = callY + 22;                         // WB-x names
+    const plotTop = nameY + 6;
+    const plotLeft = REGEN[0] + 150;                  // room for table titles
     const plotRight = REGEN[2] - 20;
-    const axisX = plotLeft - 34;                       // level axis
-    const tblX0 = plotLeft;                            // table starts under the plot
+    const axisX = plotLeft - 30;                      // level axis
+    const tblX0 = plotLeft;                           // table starts under the plot
     const tblRight = plotRight + 6;
-    const yFor = v => plotTop + (vmax - v) / (vmax - vmin) * (plotBottom - plotTop);
+    /* ONE scale for levels and pipes: 28.35 pt per metre (1 : 100) — a metre of
+       level and a metre of pipe diameter are the same length on paper.       */
+    const yFor = v => plotTop + (vmax - v) * PT_PER_M;
+    const plotH = (vmax - vmin) * PT_PER_M;
+    /* a ruling (horizontal dotted line + level label) for EVERY metre */
+    const tickStep = 1;
+    const tickList = ticks.slice();
+    /* the value table keeps its place at the bottom of the sheet (like the
+       original drawing); the legend and the summary then use the free band
+       between the profile and the table                                  */
+    let tTop = REGEN[3] - 52 - tTotal;
+    const tMin = plotTop + plotH + 30;                // never on top of the profile
+    if (tTop < tMin) tTop = Math.min(tMin, REGEN[3] - 52 - tTotal);
+    const tBot = tTop + tTotal;
+    const matRow = tBot + 15;                         // extra "Material" line
+    const chY = tBot + 26;                            // chainage row
+    const tops = [];
+    let cur0 = tTop;
+    rowH.forEach(h => { tops.push(cur0); cur0 += h; });
+    const plotBottom = tTop - 22;                     // above the table
 
     /* ---- x positions: chainage-proportional, readable minimum width ------ */
     const chain = [];
@@ -256,7 +278,7 @@ window.GEOM = (function () {
     const cols = [plotLeft];
     gaps.forEach(g => cols.push(cols[cols.length - 1] + g * kk));
     const pxPerM = avail / totalM;
-    const ptPerM = (plotBottom - plotTop) / (vmax - vmin);   // 1 m on paper
+    const ptPerM = PT_PER_M;                                  // 1 m on paper (1 : 100)
     /* the band is DRAWN TO SCALE: outside dia (dia + 2 × wall) × the vertical
        scale of the plot, so a DN1200 + 30 mm wall really is 1.26 m thick on
        paper and a DN300 is only 0.36 m thick                            */
@@ -264,13 +286,14 @@ window.GEOM = (function () {
       const mm = diaMM(diaStr, dflt) + 2 * (num(wall) === null ? WALL_MM : num(wall));
       /* true vertical scale of the sheet (V 1:100): 1 m = 28.35 pt, so the
          band is exactly as thick as the pipe would be at 1:100             */
-      return Math.max(2.6, Math.min(48, (mm / 1000) * 28.35));
+      return Math.max(1.2, (mm / 1000) * PT_PER_M);
     };
-    /* utilities are schematic: about a quarter of the plotting scale, so a
-       crossing DN1800 reads big without swamping the profile               */
+    /* utility crossings are drawn at the SAME 1 : 100 scale as everything
+       else: a DN1800 is 51 pt across, a DN110 only 4.8 pt (with a small floor
+       so that a single Ø100 pipe stays visible)                             */
     const radOf = (diaStr, dflt, wall) => {
       const od = (diaMM(diaStr, dflt) + 2 * (num(wall) === null ? WALL_MM : num(wall))) / 1000;
-      return Math.max(3.6, Math.min(16, od * ptPerM * 0.28));
+      return Math.max(2.6, od * ptPerM / 2);
     };
     /* caption / legend text: the diameters actually used on this sheet */
     const diaList = (() => {
@@ -286,14 +309,17 @@ window.GEOM = (function () {
     txt(REGEN[2] - 18, capY, 'V  1:100     H  1:1000',
       { size: 8, align: 'right', color: '#444444' });
 
-    /* ================================================ level scale + grid */
-    ticks.forEach(v => {
+    /* ================================================ level scale + grid
+       every level is drawn as a HORIZONTAL DOTTED line across the plot (the
+       zero line heavier, since the utilities are annotated down to it)      */
+    tickList.forEach(v => {
       const y = yFor(v);
-      const major = Math.abs(v % 5) < 1e-9 || v === vmax || v === vmin;
-      LINE(major ? 'grid' : 'gridV', plotLeft, y, plotRight, y);
-      txt(axisX - 8, y + 3, (v > 0 ? '+' : '') + v.toFixed(3),
-        { size: 8.6, align: 'right', weight: (v === vmax || v === vmin) ? 'bold' : 'normal' });
+      LINE(Math.abs(v) < 1e-9 ? 'dashZero' : 'dash', plotLeft, y, plotRight, y);
+      txt(axisX - 7, y + 3, (v > 0 ? '+' : '') + v.toFixed(3),
+        { size: 8.4, align: 'right', weight: (v === vmax || v === vmin || Math.abs(v) < 1e-9) ? 'bold' : 'normal' });
     });
+    /* the ruling of the axis labels themselves (thin, dotted) */
+    LINE('dash', axisX + 4, yFor(vmax), axisX + 4, yFor(vmin));
     /* axis bar */
     LINE('fig', axisX, yFor(vmax), axisX, yFor(vmin));
     /* axis title: right-aligned in the axis gutter, above the top tick */
@@ -362,7 +388,7 @@ window.GEOM = (function () {
         const x = xsTag(i);
         const yTag = yFor(inv) - sizeOf(r.dia, 1200, r.wall) - 6;   // clear of the band
         /* to the right of the marker, flipping left near the plot edge */
-        let left = (x + 4 + w > plotRight - 2) ? x - w - 4 : x + 4;
+        let left = (x + 8 + w > plotRight - 2) ? x - w - 8 : x + 8;
         if (left < lastRight + 7) {
           if (left + w < x + 2) return;                        // too tight, skip
           left = lastRight + 7;
@@ -427,83 +453,104 @@ window.GEOM = (function () {
       Math.abs(x - (b[0] + b[2]) / 2) < (R + (b[2] - b[0]) / 2) + 3 &&
       Math.abs(y - (b[1] + b[3]) / 2) < (R + (b[3] - b[1]) / 2) + 5);
 
+    const zeroY = yFor(0);                 // the ±0.000 level of the sheet
     const pipes = items.filter(it => it.u.type !== 'label')
       .sort((a, b) => diaMM(b.u.dia || b.u.text, 300) - diaMM(a.u.dia || a.u.text, 300));
+
+    /* ---------------- pass 1: where does every crossing pipe sit? ----------
+       the utility section is drawn AT ITS OWN INVERT LEVEL (exact, 1 : 100);
+       only when two of them would collide are they nudged apart.            */
     pipes.forEach(it => {
       const u = it.u, x = it.x;
-
-      /* --- vertical placement: always measured from the ground level above --- */
       const glv = glAt(x);
       const yTop = glv !== null ? yFor(glv) : plotTop;
-      const R = radOf(u.dia || u.text, 300, u.wall);            // radius from the pipe dia
+      const R = radOf(u.dia || u.text, 300, u.wall);
       const lvl = num(u.level);
-      const autoLvl = glv !== null ? glv - 1.5 : null;         // default: 1.5 m below GL
+      const autoLvl = glv !== null ? glv - 1.5 : null;   // nothing entered: 1.5 m under GL
       const useLvl = lvl !== null ? lvl : autoLvl;
       const yC = useLvl !== null ? yFor(useLvl) : yTop + 26;
-      const yMin = yTop + R + 6;                    // never above the ground line
+      const yMin = plotTop + R + 4;                  // stays inside the plot
       const yMax = plotBottom - R - 4;
       let sy = Math.min(Math.max(yC, yMin), yMax);
-      /* same level in the same valley?  step down so both stay readable */
-      for (let g = 0; g < 8 && clash(x, sy, R); g++) sy = Math.min(sy + 2 * R + 6, yMax);
+      for (let g = 0; g < 8 && clash(x, sy, R); g++) sy = Math.min(sy + 2 * R + 5, yMax);
       taken.push([x - R, sy - R, x + R, sy + R]);
-
-      /* --- utility pipe, drawn as a section: outer wall + bore --- */
-      POLY('fig', arcPts(x, sy, R, 0, Math.PI * 2, 18), true);
-      POLY('line', arcPts(x, sy, R * 0.55, 0, Math.PI * 2, 14), true);
-      /* every circle is reserved now, so the names placed in pass 2 avoid
-         both their own pipe and every neighbouring crossing                 */
-      reserve([x - R - 1, sy - R - 1, x + R + 1, sy + R + 1]);
-
-      it.sy = sy; it.R = R; it.useLvl = useLvl;
+      it.sy = sy; it.R = R; it.useLvl = useLvl; it.glv = glv;
+      it.glY = glv !== null ? yFor(glv) : yTop;
     });
 
-    /* ---- second pass: the names and levels, now that every circle is fixed -- */
+    /* ---------------- pass 2: the dotted rail + the notes at 0.000 --------
+       From the ground level the rail runs straight down through the invert of
+       the utility pipe and stops on the ±0.000 line, where the invert level and
+       the utility name are written (clear of the main pipe band if possible). */
+    const bandLow = (() => {
+      const invs = rows.map(r => num(r.inv)).filter(v => v !== null);
+      if (!invs.length) return null;
+      const lowest = Math.min.apply(null, invs);
+      const r0 = rows.find(r => num(r.inv) === lowest) || rows[0];
+      return yFor(lowest) - sizeOf(r0.dia, 1200, r0.wall);
+    })();
+    /* stack of reserved note rows: keeps two notes from landing on each other */
     pipes.forEach(it => {
       const u = it.u, x = it.x, sy = it.sy, R = it.R, useLvl = it.useLvl;
-      const lvTxt = useLvl !== null ? f3(useLvl) : null;
-      if (lvTxt !== null) {
-        const wv = tw(lvTxt, 7.2);
-        const spots = [[x - R - 4, sy + 3, 'right'], [x - R - 4, sy - 6, 'right'],
-          [x + R + 4, sy + 3, 'left'], [x - R - 4, sy + 12, 'right']];
-        let okv = false;
-        for (let k = 0; k < spots.length && !okv; k++) {
-          const lx = spots[k][0], al = spots[k][2], yl = spots[k][1];
-          const x0 = al === 'right' ? lx - wv : lx;
-          const box = [x0 - 1, yl - 6, x0 + wv + 1, yl + 3];
-          if (hits(box)) continue;
-          reserve(box);
-          txt(lx, yl, lvTxt, { size: 7.2, align: al, color: '#3a3a3a' });
-          okv = true;
-        }
-        if (!okv) txt(x - R - 4, sy + 3, lvTxt, { size: 7.2, align: 'right', color: '#3a3a3a' });
+      const glYv = it.glY;
+      const railTop = Math.min(glYv, sy - R) - 0;      // start at the ground level
+      /* dotted leader: ground level -> the pipe -> ±0.000 */
+      LINE('lead', x, glYv, x, Math.max(sy + R, zeroY + 2));
+      LINE('dotm', x, Math.min(glYv, sy - R), x, Math.max(sy + R, zeroY + 2));
+      /* the pipe section, drawn to the same 1 : 100 scale as the main band */
+      POLY('fig', arcPts(x, sy, R, 0, Math.PI * 2, 20), true);
+      POLY('line', arcPts(x, sy, Math.max(1.2, R - 3.4), 0, Math.PI * 2, 16), true);
+      reserve([x - R - 1, sy - R - 1, x + R + 1, sy + R + 1]);
+      /* invert level of the utility, right on the pipe it belongs to */
+      if (useLvl !== null) {
+        const t = f3(useLvl), w = tw(t, 7.0);
+        const left = (x - R - 4 - w > plotLeft + 2);
+        txt(left ? x - R - 4 : x + R + 4, sy + 2.6, t,
+          { size: 7.0, align: left ? 'right' : 'left', color: '#3a3a3a' });
       }
-      const wLab = tw(u.text, 7.8) + 2;
-      const cands = [
-        [x + R + 5, sy - 3, 'left'],
-        [x + R + 5, sy + 10, 'left'],
-        [x + R + 5, sy + 23, 'left'],
-        [x + R + 5, sy - 16, 'left'],
-        [x - R - 5, sy - 3, 'right'],
-        [x - R - 5, sy + 10, 'right'],
-        [x - R - 5, sy + 23, 'right']
-      ];
-      let done = false;
-      for (let ci = 0; ci < cands.length && !done; ci++) {
-        let lx = cands[ci][0], al = cands[ci][2], yl = cands[ci][1];
-        if (al === 'left' && lx + wLab > plotRight - 2) { lx = x - R - 5; al = 'right'; }
-        if (al === 'right' && lx - wLab < plotLeft + 2) continue;
-        const x0 = al === 'right' ? lx - wLab : lx;
-        const box = [x0, yl - 7.5, x0 + wLab, yl + 2.5];
-        if (hits(box)) continue;
-        reserve(box);
-        txt(lx, yl, u.text, { size: 7.8, weight: 'bold', align: al });
-        done = true;
+    });
+    /* ---- the notes at ±0.000 ------------------------------------------
+       Every crossing writes "<invert> <name>" beside the zero line.  The notes
+       are packed into two rows (just above and just below ±0.000 with a short
+       leader from each crossing to its own note) and the left→right cursor of
+       each row guarantees they can never overlap.                          */
+    const noteW = str => String(str).length * 8.2 * 0.60 + 6;
+    /* two note rows: just above and just below the zero line (kept inside
+       the plot when the sheet has no space under ±0.000)                  */
+    const noteY1 = zeroY - 12;
+    let noteY2 = Math.min(zeroY + 14, plotBottom - 9);
+    if (noteY2 < zeroY + 5) noteY2 = zeroY - 26;
+    const nRows = [{ y: noteY1, cur: plotLeft + 2 }, { y: noteY2, cur: plotLeft + 2 }];
+    const noteOrder = pipes.slice().sort((a, b) => a.x - b.x);
+    noteOrder.forEach(it => {
+      const u = it.u, x = it.x, useLvl = it.useLvl;
+      const t = (useLvl !== null ? f3(useLvl) + ' ' : '') + (u.text || 'utility');
+      const w = noteW(t);
+      POLY('fig', arcPts(x, zeroY, 1.3, 0, Math.PI * 2, 8), true);   // chainage dot
+      /* the row whose free cursor is closest to the crossing and can hold it */
+      let best = null;
+      nRows.forEach(r => {
+        const a = Math.max(r.cur + 4, x + 4);
+        if (a + w > plotRight - 2) return;
+        const cost = Math.abs(a - (x + 4));
+        if (!best || cost < best.cost) best = { r: r, a: a, cost: cost };
+      });
+      if (!best) {
+        /* the sheet is crowded: use the row (or a third row further out) that
+           still has the most room and clamp the note into the plot         */
+        const extra = { y: noteY1 - 14, cur: plotLeft + 2 };
+        const pool = nRows.concat([extra]).sort((q1, q2) => q2.cur - q1.cur);
+        const r = pool[0];
+        if (pool.indexOf(extra) >= 0) nRows.push(extra);
+        const a = Math.max(plotLeft + 2, Math.min(r.cur + 4, plotRight - 2 - w));
+        r.cur = a + w;
+        LINE('line', x, zeroY, a - 1.5, r.y + 2.6);
+        txt(a, r.y, t, { size: 6.8, weight: 'bold' });
+        return;
       }
-      if (!done) {
-        const lx = (x + R + 5 + wLab > plotRight - 2) ? x - R - 5 : x + R + 5;
-        const al = lx < x ? 'right' : 'left';
-        txt(lx, sy - 3, u.text, { size: 7.8, weight: 'bold', align: al });
-      }
+      best.r.cur = best.a + w;
+      LINE('line', x, zeroY, best.a - 1.5, best.r.y + 2.6);
+      txt(best.a, best.r.y, t, { size: 7.4, weight: 'bold' });
     });
 
     /* air valves / washouts / bridge names above the masts */
@@ -538,22 +585,15 @@ window.GEOM = (function () {
       txt(bx, y, label, { size: 8.4, weight: 'bold' });
     });
 
-    /* the notes strip (legend + summary) is placed once and reused */
-    const invsAll0 = rows.map(r => num(r.inv)).filter(v => v !== null);
-    const bandLow0 = invsAll0.length
-      ? yFor(Math.min.apply(null, invsAll0) - outerM(rows[0])) : plotTop + 80;
-    const notesH = 114;                                  // legend + 8 summary lines
-    /* keep the notes in the empty part of the plot: under the pipe when there is
-       room, otherwise just under the ground line — never on the pipe band     */
-    const yGlLow = rows.reduce((m, r) => {
-      const g = num(r.gl);
-      return g === null ? m : Math.max(m, yFor(g));
-    }, plotTop);
-    const want = Math.max(bandLow0 + 34, yGlLow + 26);
-    const notesY = Math.min(plotBottom - notesH - 20, Math.max(want, plotTop + 130));
-    /* not enough free height under the pipe?  leave the space empty rather than
-       printing the legend on top of the main pipe band                          */
-    const notesFit = (want + notesH) < (plotBottom - 8);
+    /* ---- the notes strip (legend + summary) lives UNDER the value table:
+       it never covers the profile, whatever the levels of the sheet are     */
+    const notesH = 140;
+    const notesTop = plotTop + plotH + 16;            // below the lowest level inked
+    /* prefer the band just above the value table (as the original sheet does),
+       fall back to right under the profile when the table is high up        */
+    let notesY = tTop - notesH - 18;
+    if (notesY < notesTop) notesY = Math.min(notesTop, tTop - notesH - 8);
+    const notesFit = (notesY + notesH) < tTop - 4;
 
     /* ================================================ legend + data summary
        the band under the pipe is free: fill it with the legend (left) and a
@@ -582,12 +622,14 @@ window.GEOM = (function () {
       const sx0 = c1 + 12, sy0 = r3;
       POLY('fig', arcPts(sx0, sy0, 5, 0, Math.PI * 2, 16), true);
       POLY('line', arcPts(sx0, sy0, 2.6, 0, Math.PI * 2, 12), true);
-      txt(c1 + 34, r3 + 3, 'Utility pipe', { size: 7.8 });
+      LINE('dotm', sx0, r3 - 12, sx0, r3 - 7);
+      LINE('dotm', sx0, r3 + 7, sx0, r3 + 13);
+      txt(c1 + 34, r3 + 3, 'Utility pipe + rail to 0.000', { size: 7.8 });
 
       LINE('frame', c2, r1, c2, r1 + 11);
       txt(c2 + 24, r1 + 3, 'Station (WB)', { size: 7.8 });
-      LINE('grid', c2, r2 - 2, c2 + 22, r2 - 2);
-      txt(c2 + 24, r2 + 3, 'Level grid', { size: 7.8 });
+      LINE('dash', c2, r2 - 2, c2 + 22, r2 - 2);
+      txt(c2 + 24, r2 + 3, 'Level grid (dotted)', { size: 7.8 });
       txt(c2, r3 + 3, 'V 1:100   H 1:1000', { size: 7.8 });
 
       /* ---------- data summary (right) ---------- */
@@ -623,7 +665,7 @@ window.GEOM = (function () {
             Math.round(mn(od) * 1000) + '…' + Math.round(mx(od) * 1000))]
       ];
       items.forEach((it, i) => {
-        const yy = by + 32 + i * 12.5;
+        const yy = by + 34 + i * 14.0;
         txt(sx + 12, yy, it[0], { size: 7.8, color: '#555555' });
         txt(sx + sw - 12, yy, it[1], { size: 7.8, align: 'right', weight: 'bold' });
       });
@@ -651,8 +693,9 @@ window.GEOM = (function () {
       const bw = 300, bh = 20 + items.length * 11.5;
       const bx = plotRight - bw;
       if (!notesFit) return;
-      const by = notesY - bh - 12;                        // directly above SUMMARY
-      if (by < plotTop + 60) return;                       // no room, skip
+      if (items.length > 6) return;                        // keep the strip tidy
+      const by = notesY + notesH + 10;                     // under the notes strip
+      if (by + bh > tTop - 4) return;                      // no room, skip
       LINE('line', bx, by, bx + bw, by);
       LINE('line', bx, by + bh, bx + bw, by + bh);
       LINE('line', bx, by, bx, by + bh);
