@@ -8,13 +8,20 @@ column from Excel) and the app **draws the whole profile** — level axis, groun
 band, station masts, utility call-outs, the value table and the chainage row. Title block,
 revision schedule and dates are editable as before; export is **vector PDF** or **DXF**.
 
-You can still fall back to the original drawing any time with the *Auto-generate* checkbox.
+The profile is **always** generated from the data table (the old *Auto-generate*
+checkbox is gone); the original sheet stays underneath for reference only.
+
+**Scale is honest 1 : 100** — the level axis is 28.35 pt per metre *and* the pipe band is
+drawn from the same 28.35 pt/m, so a DN1200 + 30 mm wall (1.260 m outside) is 35.7 pt thick,
+exactly as thick as 1.260 m of level. Utilities are drawn section-true as well, each with a
+dotted rail from the ground level down through its invert to the ±0.000 line, where the
+invert and the utility name are written. Level rulings are horizontal dotted lines.
 
 ```
 index.html          ← the app (open this)
 css/style.css
 js/data.js          ← the whole original drawing as vector data (~3.5 MB)
-js/seed.js          ← per-sheet geometry: plot box, level range, table rows, station numbers
+js/seed.js          ← per-sheet seed read from the new PDFs: axis, plot box, table rows, stations, utilities
 js/core.js          ← document model (what you edit) + localStorage
 js/geom.js          ← profile generator: axis, ground line, pipe band, table, stations, utilities
 js/render.js        ← draws a sheet into an <svg>
@@ -95,8 +102,8 @@ The first panel on every sheet tab is **Input data — this sheet**.
 * When one sheet carries **more than one diameter**, a **DIAMETER SCHEDULE** box appears in the
   free area just above the SUMMARY box: `WB-9 – WB-12 | DN1200 | 1200 | ▬` (with a thickness
   swatch). Sheets with a single diameter skip the box.
-* Untick **Auto-generate the profile from this data** to see the untouched original PDF sheet
-  again (per drawing, not per sheet — untick it for all of them).
+* The *Auto-generate* switch no longer exists: the table is the only source, and the original
+  PDF linework stays visible around the regenerated profile area.
 
 Everything is recalculated live: change a level and the ground line, the pipe band, the
 rotated values in the table and the chainage row all move together.
@@ -115,7 +122,7 @@ rotated values in the table and the chainage row all move together.
 | **On the drawing** | Hover a title-block text → click it to select → edit in the *Selected text* panel, **or simply double-click the text on the sheet** and type. Clearing the box hides that text. |
 | **Cover tab** | Cover title lines and the cover date. |
 | Sheet tabs 1–8 | Move between sheets (`PageUp` / `PageDown` also work). Zoom with `+` / `−` / *Fit* / *1:1*. |
-| **Auto-generate** checkbox | Per drawing: unticked ⇒ every sheet shows the untouched original PDF content again (and exports it that way). |
+| **Utilities / connections** | Name, dia (mm), the shaft it belongs to + distance ahead of it, then EITHER the pipe invert level OR the ground level — the other one is calculated (`invert = GL − (dia + 2 × wall)`). The drawing puts the invert next to the crossing and the name on the dotted rail at ±0.000. |
 
 The **Revised Drawing** blue block of the source PDF is not reproduced — the value table and the
 revision schedule carry that information.
@@ -138,11 +145,12 @@ plus one layer per generated pen (`GEN-FRAME` ground line & masts, `GEN-GRID` le
 rules). Lines are polylines, labels are `TEXT` entities with the right height/rotation/alignment.
 The DXF button exports the current sheet; the small **▾** next to it also offers
 *all 8 sheets side by side*. A `STYLE` table is written (`STANDARD`, `arial.ttf`) and special
-glyphs are escaped as CAD codes (`Ø → %%c`, `‰ → %%p`, `° → %%d`), so text stays editable and
+glyphs are escaped as CAD codes (`Ø → %%c`, `‰ → o/oo`, `° → %%d`), so text stays editable and
 reads correctly instead of falling back to `?` boxes.
 
-Both exports follow the data you typed — a sheet whose *Auto-generate* is unticked exports the
-original linework instead.
+Both exports follow the data you typed. Level rulings and the utility rails are written as real
+hatch-free **dashed** entities (DXF layer names end in `-DASH` with the `DASHED` linetype; the PDF
+uses a line-dash pattern), so they stay dotted in any CAD.
 Because the sheet is a profile drawing, 1 DXF unit = 1 PDF point; insert/scale it into your
 template as you like (the drawing is *not* placed at drawing scale, the same as the source PDF).
 
