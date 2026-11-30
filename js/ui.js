@@ -95,15 +95,6 @@ window.UI = (function () {
 
     const bar = document.createElement('div');
     bar.className = 'rowbar';
-    const addBtn = document.createElement('button');
-    addBtn.className = 'btn ghost small';
-    addBtn.textContent = '+ Row';
-    addBtn.addEventListener('click', () => {
-      const last = sd.rows[sd.rows.length - 1] || {};
-      sd.rows.push({ gl: last.gl, inv: last.inv, depth: '', len: 50,
-        dia: last.dia || 'DN1200', wall: last.wall || '', mat: last.mat || 'GRP' });
-      commit(); buildSidebar();
-    });
     const pasteBtn = document.createElement('button');
     pasteBtn.className = 'btn ghost small';
     pasteBtn.textContent = 'Paste from Excel';
@@ -112,7 +103,7 @@ window.UI = (function () {
     csvBtn.className = 'btn ghost small';
     csvBtn.textContent = 'CSV';
     csvBtn.addEventListener('click', () => downloadCSV(page.sheet, sd));
-    bar.appendChild(addBtn); bar.appendChild(pasteBtn); bar.appendChild(csvBtn);
+    bar.appendChild(pasteBtn); bar.appendChild(csvBtn);
     sec.appendChild(bar);
 
     const hint = document.createElement('p');

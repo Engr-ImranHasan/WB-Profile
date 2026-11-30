@@ -414,31 +414,37 @@ window.GEOM = (function () {
       /* invert tags: parked on the flattest spot of each reach (a steeply rising
          pipe must not slice through the number) and dropped when neighbours
          crowd (short reaches all on one level).                               */
-      const xsTag = (i) => {
-        if (i + 1 >= rows.length) return cols[i];
-        const a = yFor(num(rows[i].inv)), b = yFor(num(rows[i + 1].inv));
-        if (a === null || b === null) return cols[i];
-        if (b < a - 14) return cols[i] + (cols[i + 1] - cols[i]) * 0.42;   // rise
-        return cols[i];
-      };
-      let lastRight = -1e9;
+      /* ---- the invert value of every station is written VERTICALLY inside
+         the pipe band, directly under its own station (WB-1 → WB-2 → …) and is
+         tied to the invert line by a dotted drop, so the number and the point
+         of the pipe it names are one and the same thing.  The pipe name is
+         drawn just above the crown (front) line, along the pipe.           */
       rows.forEach((r, i) => {
         const inv = num(r.inv);
         if (inv === null) return;
-        const s2 = f3(inv), w = tw(s2, 8.4);
-        const x = xsTag(i);
-        const soffitY = yFor(inv) - sizeOf(r.dia, 1200, r.wall);
-        const yTag = soffitY - 8;                                   // clear of the band
-        /* to the right of the marker, flipping left near the plot edge */
-        let left = (x + 8 + w > plotRight - 2) ? x - w - 8 : x + 8;
-        if (left < lastRight + 7) {
-          if (left + w < x + 2) return;                        // too tight, skip
-          left = lastRight + 7;
-        }
-        txt(left, yTag, s2, { size: 8.4 });
-        reserve([left, yTag - 8, left + w, yTag + 2]);
-        tagBoxes.push([left - 1, yTag - 8, left + w + 1, yTag + 2]);
-        lastRight = left + w;
+        const s2 = f3(inv), wv = tw(s2, 7.4);
+        const bandPt = sizeOf(r.dia, 1200, r.wall);
+        const crownY = yFor(inv);
+        const soffitY = crownY - bandPt;
+        const x = cols[i];
+
+        /* PI = <invert> : vertical, centred on the band, just right of the mast
+           (a station at the very end of the sheet writes to the left instead) */
+        let tx = x + 7;
+        if (tx + wv * 0.75 > plotRight - 1) tx = x - 11;
+        /* the station grid line is masked behind the number */
+        (draw.white = draw.white || []).push([tx - 2.4, crownY - bandPt + 0.6,
+          tx + 5.6, crownY - bandPt + 0.6, tx + 5.6, crownY - 0.6, tx - 2.4, crownY - 0.6,
+          tx - 2.4, crownY - bandPt + 0.6]);
+        const yMid = (crownY + soffitY) / 2 + wv / 2;
+        txt(tx, yMid, 'PI=' + s2, { size: 7.4, rot: -90, align: 'left', color: '#8a0000',
+          weight: 'bold' });
+        reserve([tx - 2, crownY - bandPt, tx + 6, crownY]);
+
+        /* dotted drop from the number down onto the invert line + a dot there */
+        LINE('lead', tx + 1.6, crownY + 0.6, tx + 1.6, crownY + 5.2);
+        POLY('frame', arcPts(tx + 1.6, crownY + 6.4, 1.15, 0, Math.PI * 2, 8), true);
+
       });
     }
 
@@ -556,20 +562,17 @@ window.GEOM = (function () {
       reserve([x - R - 1, sy - R - 1, x + R + 1, sy + R + 1]);
 
       /* ---- the note, written VERTICALLY straight on the rail ------------
-         Two lines of lettering along the rail, read bottom → top:
-             dp300  PI=5.309  GL=6.396        ← first line (lowest)
-             WB-3 → +9.8 m                     ← second line (where it crosses)
-         The rail is MASKED behind the lettering, so no dotted line runs through
-         the text.  The wall of a utility is never used — only its diameter.
-         The form shortens itself (name + PI → name) if the sheet is crowded. */
+         ONE line of vertical lettering, read bottom → top:
+             <name>   PI=<invert>   GL=<ground level>
+         and it starts a little ABOVE the ±0.000 line, so the dotted rail is
+         clearly seen running up to the text.  The rail is masked behind the
+         letters.  Let the wall go: only the diameter is ever used.         */
       const nm = String(u.text || '').trim() || 'utility';
       const glShown = it.glv !== null ? it.glv : num(u.gl);
       const piTxt = useLvl !== null ? 'PI=' + f3(useLvl) : '';
       const glTxt = glShown !== null ? 'GL=' + f3(glShown) : '';
-      const where = 'WB-' + stNo(stIdx(Number(u.station))) +
-        (num(u.off) ? ' \u2192 ' + (num(u.off) > 0 ? '+' : '') + f1(num(u.off)) + ' m' : '');
 
-      /* what is NOT free along a column: the main pipe band, the rings, the
+      /* what is NOT free along a column: the main pipe band, other rings,
          invert tags and the station names at the top                       */
       const blocked = (xa, ya, xb, yb) => {
         if (ya > yb) { const t2 = ya; ya = yb; yb = t2; }
@@ -583,6 +586,7 @@ window.GEOM = (function () {
           if (yb > Math.min(a, b) - 3 && ya < Math.max(a, b) + 3) return true;
         }
         for (const q of pipes) {
+          if (q === it) continue;
           if (xb < q.x - q.R - 3 || xa > q.x + q.R + 3) continue;
           if (yb > q.sy - q.R - 3 && ya < q.sy + q.R + 3) return true;
         }
@@ -598,98 +602,56 @@ window.GEOM = (function () {
         const step = 1.5;
         for (let yy = ya; yy <= yb + 1e-6; yy += step) {
           if (blocked(xc - 2, yy - step, xc + 2, yy)) {
-            if (yy - step - startY > 6) out.push([startY, yy - step]);
+            if (yy - step - startY > 5) out.push([startY, yy - step]);
             startY = yy;
           }
         }
-        if (yb - startY > 6) out.push([startY, yb]);
+        if (yb - startY > 5) out.push([startY, yb]);
         return out;
       };
-      /* the lettering columns, best first: the rail itself, then beside it */
-      const cols2 = [
-        { xc: x, w: 3 },
-        { xc: x + R + 4, w: 0 },
-        { xc: x - R - 4, w: 0 },
-        { xc: x + R + 11, w: -2 },
-        { xc: x - R - 11, w: -2 }
-      ];
-      const SZ = 6.4, LEAD = 1.3;
-      /* the two flat label rows of this sheet (crowded-rail fallback) */
-      const rowY = [plotBottom - 5, plotBottom - 13];
-      /* ---- masks: the rail is cut behind every letter (the glyphs themselves
-         are drawn later, so their white boxes can never hide them) --------- */
-      const masks = [];
-      const addMask = (yTop, yBot) => {
-        masks.push([yTop - 1.2, yBot + 1.2]);
-        (draw.white = draw.white || []).push([x - 3.4, yTop - 1.2, x + 3.4, yTop - 1.2,
-          x + 3.4, yBot + 1.2, x - 3.4, yBot + 1.2, x - 3.4, yTop - 1.2]);
+      /* TWO vertical columns side by side on the rail, both starting a little
+         above the ±0.000 line:  the name (left) and PI + GL (right).  That is
+         the pairing the drawing needs, and it keeps every line short enough to
+         sit in the clear band between 0.000 and the pipe band.             */
+      const SZ = 6.5;
+      const yZeroTop = yFor(0) - 6;                  // just above the zero line
+      const nameCol = x - 5.6;
+      const levCol = x + 3.4;
+      const wName = tw(nm, SZ);
+      const levStr = [piTxt, glTxt].filter(Boolean).join('   ') || piTxt || '';
+      const wLev = tw(levStr, SZ);
+      /* the room between ±0.000 and the lowest thing above it in each column */
+      /* the free strip that contains the ±0.000 line, and where its top is: the
+         text starts 6 pt above 0.000, or lower if the band is close above    */
+      const stripAt = (xc, need) => {
+        const sp = freeSpans(xc, plotTop + 3, plotBottom - 3)
+          .filter(q => q[1] >= yZeroTop - 2 && q[0] <= yZeroTop)
+          .sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0];
+        if (!sp) return null;
+        const yb2 = Math.min(yZeroTop, sp[1] - 1);
+        return (yb2 - need >= sp[0] + 0.5) ? { yb: yb2, sp: sp } : null;
       };
-
+      const need = Math.max(wName, wLev);
+      const sA = stripAt(nameCol, need), sB = stripAt(levCol, need);
+      const yb = (sA && sB) ? Math.min(sA.yb, sB.yb) : null;
       let drawn = false;
-      for (const col of (horizontal ? [] : cols2)) {
-        if (drawn) break;
-        const xc = col.xc;
-        if (xc < plotLeft + 6 || xc > plotRight - 6) continue;
-        const both = nm + '   ' + piTxt + (glTxt ? '   ' + glTxt : '');
-        const short = nm + '   ' + piTxt;
-        const variants = [
-          [both, where],                           // name + PI + GL  /  station
-          [short, where],                          // name + PI       /  station
-          [short],                                 // name + PI only
-          [nm]                                     // the name alone
-        ];
-        for (const L of variants) {
-          const fits = L.every(ln => {
-            const w = tw(ln, SZ);
-            const spans = freeSpans(xc, plotTop + 3, plotBottom - 3)
-              .filter(sp => (sp[1] - sp[0]) >= w + 2);
-            return spans.length > 0;
-          });
-          if (!fits) continue;
-          /* the rail is written from the ±0.000 line upwards, the way the
-             profile itself is read; the alphabetic half stays on the rail    */
-          let yCur = plotBottom - 4;
-          const tx = (xc < x) ? xc - SZ * 0.30 : xc + SZ * 0.34;
-          let okAll = true;
-          const plan = [];
-          for (const ln of L) {
-            const w = tw(ln, SZ);
-            /* the lowest free strip that can hold this line and is still free */
-            const spans = freeSpans(xc, plotTop + 3, plotBottom - 3)
-              .filter(sp => (sp[1] - sp[0]) >= w + 2 && sp[0] < yCur + 1);
-            if (!spans.length) { okAll = false; break; }
-            let sp = spans[spans.length - 1];
-            const yb = Math.min(yCur, sp[1] - 1);
-            const yt = yb - w;
-            if (yb - yt < w - 0.01 && yb < sp[0] + w + 2) {
-              /* not enough room in this strip for this line */
-              const big = spans[spans.length - 1];
-              if (big[1] - big[0] < w + 2) { okAll = false; break; }
-              plan.push({ yb: Math.min(yCur, big[1] - 1), yt: Math.min(yCur, big[1] - 1) - w });
-              yCur = Math.min(yCur, big[1] - 1) - w - LEAD;
-              continue;
-            }
-            plan.push({ yb: yb, yt: yt });
-            yCur = yt - LEAD;
-          }
-          if (!okAll) continue;
-          /* the rail must not take a second note on top of the first one */
-          if (Math.abs(xc - x) < 1.5 && plan.some(p =>
-            masks.some(m => !(p.yb + 3 < m[0] || p.yt - 3 > m[1])))) continue;
-          if (Math.abs(xc - x) < 1.5) plan.forEach(p => addMask(p.yt, p.yb));
-          plan.forEach((p, k) => txt(tx, p.yb, L[k],
-            { size: SZ, rot: -90, align: 'left', color: '#1c1c1c',
-              weight: k === 0 ? 'bold' : 'normal' }));
-          drawn = true;
-          break;
-        }
+      if (yb !== null) {
+        /* mask both columns (and the rail between them) behind the letters */
+        (draw.white = draw.white || []).push([
+          nameCol - 2.2, yb - wName - 1.2, nameCol + 2.2, yb - wName - 1.2,
+          nameCol + 2.2, yb + 1.2, nameCol - 2.2, yb + 1.2, nameCol - 2.2, yb - wName - 1.2]);
+        (draw.white = draw.white || []).push([
+          levCol - 2.2, yb - wLev - 1.2, levCol + 2.2, yb - wLev - 1.2,
+          levCol + 2.2, yb + 1.2, levCol - 2.2, yb + 1.2, levCol - 2.2, yb - wLev - 1.2]);
+        txt(nameCol, yb, nm, { size: SZ, rot: -90, align: 'left', color: '#1c1c1c', weight: 'bold' });
+        txt(levCol, yb, levStr, { size: SZ, rot: -90, align: 'left', color: '#1c1c1c' });
+        drawn = true;
       }
-      /* rail too cramped for vertical lettering: write it flat on a free label
-         row under the profile, with a thin leader back to the crossing      */
-      if (!drawn && horizontal) {
-        const str = nm + '   ' + piTxt + (glTxt ? '   ' + glTxt : '');
+      /* no room on the rail: write it flat on a free row under the profile  */
+      if (!drawn) {
+        const str = [nm, piTxt, glTxt].filter(Boolean).join('   ');
         const w = tw(str, 6.8);
-        for (const ry of rowY) {
+        for (const ry of [plotBottom - 5, plotBottom - 13, plotBottom - 21]) {
           let bx = x + 3;
           if (bx + w > plotRight - 2) bx = x - w - 3;
           if (bx < plotLeft + 2) bx = plotLeft + 2;

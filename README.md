@@ -15,11 +15,12 @@ checkbox is gone); the original sheet stays underneath for reference only.
 drawn from the same 28.35 pt/m, so a DN1200 + 30 mm wall (1.260 m outside) is 35.7 pt thick,
 exactly as thick as 1.260 m of level. Utilities are drawn section-true as well, each with a
 dotted rail from the ground level down through its invert to the ±0.000 line. Its note is
-written **vertically along the rail, in two lines**: `<name>  PI=<invert>  GL=<ground level
-over the pipe>` and `<WB-x → +n m>` (where it crosses). The rail is **masked behind the
-lettering**, so no dotted line ever runs through the text. A utility's **wall is never
-used** — only its diameter (PI ⇄ GL: `GL = PI + Ø`, `PI = GL − Ø`). Level rulings are
-horizontal dotted lines.
+written **vertically along the rail, in two lines**: the **name** first (bottom), then
+**`PI=<invert>   GL=<ground level over the pipe>`** on the line above it. The rail is
+**masked behind the lettering**, so no dotted line ever runs through the text. A utility's
+**wall is never used** — only its diameter (PI ⇄ GL: `GL = PI + Ø`, `PI = GL − Ø`). Every
+invert value of the main pipe is tied to the exact point it names by a **short dotted drop
+onto the invert line with a dot on the pipe**. Level rulings are horizontal dotted lines.
 
 The level axis always starts at **−2.000** (and only reaches lower when a pipe really runs
 below it); the profile is **centred in the free band above the value table**, so the plot
@@ -78,7 +79,11 @@ The first panel on every sheet tab is **Input data — this sheet**.
 | **Mat** | pipe material (GRP, HDPE …) | |
 | **Dist** | running chainage (m) | calculated; type a new value and the *previous* length is adjusted |
 
-* **+ Row** adds a station at the end (the next WB number is generated automatically).
+* **There is no “+ Row” button any more.** The sheet already carries the whole drawing, so a
+  blank row at the end would only produce an invented station with a copied level. A station
+  is added by **Paste from Excel** (a longer block than the current table: the extra lines
+  become new stations with the next WB numbers) — the ✕ buttons are gone for the same reason,
+  one stray click can no longer delete a station of the drawing.
 * **Paste from Excel** accepts a block copied straight out of Excel/Sheets — one station per
   line, `GL  Invert  (Depth)  Length`, tab / comma / space separated, header line optional.
 * **CSV** downloads the current table (opens in Excel), so the data can be checked and archived.
