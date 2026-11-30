@@ -14,8 +14,15 @@ checkbox is gone); the original sheet stays underneath for reference only.
 **Scale is honest 1 : 100** — the level axis is 28.35 pt per metre *and* the pipe band is
 drawn from the same 28.35 pt/m, so a DN1200 + 30 mm wall (1.260 m outside) is 35.7 pt thick,
 exactly as thick as 1.260 m of level. Utilities are drawn section-true as well, each with a
-dotted rail from the ground level down through its invert to the ±0.000 line, where the
-invert and the utility name are written. Level rulings are horizontal dotted lines.
+dotted rail from the ground level down through its invert to the ±0.000 line, where its
+note is written **vertically along the rail**: `<name>  PI=<invert>  GL=<ground level over
+the pipe>  CV=<cover>` (it shortens itself to name + PI when the sheet is crowded).
+Level rulings are horizontal dotted lines.
+
+The level axis always starts **2.000 m below the lowest level on the sheet** (normally the
+±0.000 line) and the profile is **centred in the free band above the value table**, so the
+plot sits high on the page instead of hugging the caption. The LEGEND and SUMMARY boxes are
+compact (92 pt tall) and live in the space between the profile and the table.
 
 ```
 index.html          ← the app (open this)
@@ -70,25 +77,31 @@ The first panel on every sheet tab is **Input data — this sheet**.
 * **Paste from Excel** accepts a block copied straight out of Excel/Sheets — one station per
   line, `GL  Invert  (Depth)  Length`, tab / comma / space separated, header line optional.
 * **CSV** downloads the current table (opens in Excel), so the data can be checked and archived.
-* Utility chips under each row (`1HDPEØ110`, `dn800`, `Air Valve-2` …) can be deleted with ✕ and
-  new ones added with **+ utility**; the full editor is in **Utilities / connections**
-  (two rows per utility):
+* **Rows are never deleted by accident:** the data table has no ✕ buttons any more (a row
+  only ever disappears through **Paste from Excel**, which replaces the whole table).
+  Utilities still have their own ✕ — they can be removed one by one.
+* Utility chips under each row (`1HDPEØ110`, `dn800`, `Air Valve-2` …) can be removed with ✕
+  and new ones added with **+ utility**; the full editor is in **Utilities / connections**
+  (the panel **opens by itself, scrolls to the new box and puts the cursor in its name**):
 
   | field | meaning |
   |---|---|
   | type | *connection* (pipe stub, drawn as a section circle) or *label* (air valve / washout / bridge name) |
-  | name | text printed beside the symbol, e.g. `dn300`, `1HDPEØ110`, `Air Valve-4` |
-  | **DIA (mm)** | pipe diameter — decides how big the section circle is drawn |
-  | **FROM** | which WB station the utility is referenced to |
-  | **DIST (m)** | distance along the main from that station (+ forward, − backward) — the placement |
-  | **INVERT** | leave blank ⇒ calculated automatically as *Ground Level at that point − 1.000 m* (the placeholder shows the value that will be used); type a number to override |
+  | **UTILITY NAME** | text printed on the rail, e.g. `dn300`, `1HDPEØ110`, `Air Valve-4` |
+  | **DIA (mm)** | pipe diameter in millimetres — the section is drawn at that size (see below) |
+  | **SHAFT** | which WB station the utility is referenced to |
+  | **AHEAD OF SHAFT (m)** | distance along the main from that station (+ forward, − backward) — the placement |
+  | **PIPE INVERT LEVEL** | invert of the utility pipe; the ground level is then computed (`GL = invert + dia + 2 × wall`) |
+  | **GROUND LEVEL** | or type the ground level; the invert is then computed (`invert = GL − dia − 2 × wall`) |
+  | **WALL (mm)** | wall thickness of the utility pipe (default 30) |
 
   The utility sits **exactly at that chainage** (the offset is interpolated along the reach
-  in metres, not snapped to the nearest station) and hangs **below the ground line** — the
-  level is derived from GL there (default GL − 1.500 m). The circle radius comes from the
-  utility's own DIA + wall, two crossings that would touch are stacked vertically, and the
-  name / level are placed in the first free spot around the circle. A grey line under each
-  utility box repeats the arithmetic, e.g. *GL 6.448 − 1.500 = 4.948 m (auto) · Ø110 + 60 mm wall*.
+  in metres, not snapped to the nearest station). **Any diameter from 10 mm to 4000 mm** is
+  accepted and **the circle is always the pipe's own size at 1 : 100** — a DN1800 is 51 pt
+  across, a DN400 is 11 pt, a Ø40 is 1.1 pt — the shape is a circle at every size, only the
+  diameter changes. The ring sits **on its invert** (bottom of the circle = PI). A grey line
+  under each utility box repeats the arithmetic, e.g.
+  *Invert 7.240 · GL 7.750 m · Ø450 + 30 mm wall · drawn 510 mm at 1:100*.
 
 * **The pipe is drawn to scale from its diameter + wall.** The band thickness is
   `(dia + 2 × wall) × 28.35 pt/m` — i.e. exactly the sheet's vertical scale (V 1:100,

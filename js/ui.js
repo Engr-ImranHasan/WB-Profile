@@ -135,9 +135,6 @@ window.UI = (function () {
       th.style.width = c.w + 'px';
       trh.appendChild(th);
     });
-    const thx = document.createElement('th');
-    thx.style.width = '26px';
-    trh.appendChild(thx);
     thead.appendChild(trh);
     tbl.appendChild(thead);
 
@@ -208,12 +205,6 @@ window.UI = (function () {
         td.appendChild(inp);
         tr.appendChild(td);
       });
-      const tdx = document.createElement('td');
-      const del = document.createElement('button');
-      del.className = 'icon'; del.textContent = '✕'; del.title = 'Delete row';
-      del.addEventListener('click', () => { sd.rows.splice(i, 1); commit(); buildSidebar(); });
-      tdx.appendChild(del);
-      tr.appendChild(tdx);
 
       /* utilities under each row (only when present) */
       const myUtils = (sd.utils || []).filter(u => String(u.station) === String(stationNo(page.sheet, i)));
@@ -221,7 +212,7 @@ window.UI = (function () {
       const trU = document.createElement('tr');
       trU.className = 'utils';
       const tdU = document.createElement('td');
-      tdU.colSpan = COLS.length + 1;
+      tdU.colSpan = COLS.length;
       const list = document.createElement('div');
       list.className = 'utils';
       (sd.utils || []).forEach((u, j) => {
@@ -231,11 +222,7 @@ window.UI = (function () {
       const addU = document.createElement('button');
       addU.className = 'chip add';
       addU.textContent = '+ utility';
-      addU.addEventListener('click', () => {
-        sd.utils = sd.utils || [];
-        sd.utils.push({ type: 'conn', text: 'dn300', dia: '300', station: stationNo(page.sheet, i), off: 0, level: null });
-        commit(); buildSidebar();
-      });
+      addU.addEventListener('click', () => addUtility(page.sheet, stationNo(page.sheet, i)));
       list.appendChild(addU);
       tdU.appendChild(list);
       trU.appendChild(tdU);
@@ -266,14 +253,34 @@ window.UI = (function () {
     const addUtil = document.createElement('button');
     addUtil.className = 'btn ghost small';
     addUtil.textContent = '+ Add utility';
-    addUtil.addEventListener('click', () => {
-      sd.utils = sd.utils || [];
-      sd.utils.push({ type: 'conn', text: '', dia: '', station: stationNo(page.sheet, 0),
-        off: '', level: null, gl: null });
-      commit(); buildSidebar();
-    });
+    addUtil.addEventListener('click', () => addUtility(page.sheet, stationNo(page.sheet, 0)));
     us.appendChild(addUtil);
     host.appendChild(us);
+  }
+
+  /* ---------------------------------------------------- add a utility
+     The utilities panel is opened and scrolled to the new box, so a click on
+     "+ Add utility" (or "+ utility" in the table) always shows the new form
+     right away — on every browser, without typing anything first.          */
+  function addUtility(sheetNum, station) {
+    const sd = A.getSheetData(sheetNum);
+    if (!sd) return;
+    sd.utils = sd.utils || [];
+    sd.utils.push({ type: 'conn', text: '', dia: '', station: station,
+      off: 0, level: null, gl: null });
+    openState['Utilities / connections'] = true;
+    commit();
+    buildSidebar();
+    /* find the box of the utility we just added (the last one) and show it */
+    const boxes = document.querySelectorAll('#panels .utilbox');
+    const box = boxes[boxes.length - 1];
+    if (box) {
+      box.classList.add('fresh');
+      box.scrollIntoView({ block: 'center' });
+      const first = box.querySelector('input');
+      if (first) first.focus({ preventScroll: true });
+      setTimeout(() => box.classList.remove('fresh'), 1600);
+    }
   }
 
   /* every station number this sheet can use (rows may exceed the seed list) */
@@ -330,9 +337,10 @@ window.UI = (function () {
     const inv = lv !== null ? lv : (gl !== null ? gl - od : (glHere !== null ? glHere - 1.5 : null));
     const gTop = gl !== null ? gl : (inv !== null && glHere !== null ? inv + od : glHere);
     if (inv === null) return 'GL unknown — fill the station levels or type an invert / ground level';
-    return 'Invert ' + inv.toFixed(3) + '   ·   ground ' +
-      (gTop !== null ? gTop.toFixed(3) : '?') + ' m   ·   Ø' + dia + ' + ' + wall +
-      ' mm wall' + (lv === null && gl === null ? '  (auto: 1.500 under GL)' : '');
+    const gTxt = (gTop !== null ? gTop.toFixed(3) + ' m' : '?') +
+      (lv === null && gl === null ? '   (auto: 1.500 under GL)' : '');
+    return 'Invert ' + inv.toFixed(3) + ' m   ·   GL ' + gTxt + '   ·   Ø' + dia + ' + ' + wall +
+      ' mm wall   ·   drawn ' + (dia + 2 * wall) + ' mm at 1:100';
   }
 
   /* one utility / connection row:
@@ -373,8 +381,23 @@ window.UI = (function () {
       (host || row2).appendChild(d);
       return d;
     };
+    /* which half of the pair did the user type? 'inv' = pipe invert level,
+       'gl' = ground level (kept in sync when the diameter changes)          */
+    let link = window.GEOM.num(u.level) !== null ? 'inv'
+      : (window.GEOM.num(u.gl) !== null ? 'gl' : null);
+    const reLink = () => {
+      const w = (window.GEOM.num(u.wall) === null ? 30 : window.GEOM.num(u.wall));
+      const od = (window.GEOM.diaMM(u.dia || u.text, 300) + 2 * w) / 1000;
+      if (link === 'inv' && window.GEOM.num(u.level) !== null) {
+        u.gl = +(window.GEOM.num(u.level) + od).toFixed(3);
+        glInp.value = u.gl;
+      } else if (link === 'gl' && window.GEOM.num(u.gl) !== null) {
+        u.level = +(window.GEOM.num(u.gl) - od).toFixed(3);
+        lvl.value = u.level;
+      }
+    };
     const dia = input({ value: u.dia === undefined || u.dia === null ? '' : u.dia,
-      placeholder: 'mm', class: 'num' }, v => { u.dia = v === '' ? null : v; });
+      placeholder: 'mm', class: 'num' }, v => { u.dia = v === '' ? null : v; reLink(); });
     dia.title = 'Pipe diameter in mm — the section is drawn at 1:100 from this';
     field('DIA (mm)', dia, '0 0 64px');
 
@@ -403,6 +426,7 @@ window.UI = (function () {
     const lvl = input({ value: u.level === null || u.level === undefined ? '' : u.level,
       placeholder: 'or type GL →', class: 'num' }, v => {
         u.level = v === '' ? null : v;
+        link = v === '' ? link : 'inv';
         const n = window.GEOM.num(v);
         if (n !== null) {
           const w = (window.GEOM.num(u.wall) === null ? 30 : window.GEOM.num(u.wall));
@@ -417,6 +441,7 @@ window.UI = (function () {
     const glInp = input({ value: u.gl === null || u.gl === undefined ? '' : u.gl,
       placeholder: 'or type invert →', class: 'num' }, v => {
         u.gl = v === '' ? null : v;
+        link = v === '' ? link : 'gl';
         const n = window.GEOM.num(v);
         if (n !== null) {
           const w = (window.GEOM.num(u.wall) === null ? 30 : window.GEOM.num(u.wall));

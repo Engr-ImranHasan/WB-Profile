@@ -333,3 +333,10 @@ table.data th { font-size: 8px; letter-spacing: .02em; }
   .brand { min-width: 0; }
   .pill { display: none; }
 }
+
+/* a utility box that was just added blinks once so it cannot be missed */
+.utilbox.fresh { animation: freshPulse 1.5s ease-out; border-color: var(--accent); }
+@keyframes freshPulse {
+  0%   { box-shadow: 0 0 0 0 rgba(37, 99, 235, .45); }
+  100% { box-shadow: 0 0 0 12px rgba(37, 99, 235, 0); }
+}
