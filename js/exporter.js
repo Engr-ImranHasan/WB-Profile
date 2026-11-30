@@ -405,7 +405,7 @@ window.EXPORTER = (function () {
           geo.gen.draw[penName].forEach(poly => {
             const pts = [];
             for (let i = 0; i + 1 < poly.length; i += 2) pts.push([poly[i] + xoff, H - poly[i + 1]]);
-            if (pts.length > 1) polylineEnt(out, pts, layer, false, color);
+            if (pts.length > 1) polylineEnt(out, pts, layer, false, color);   // y flipped once, here
           });
         });
       }
