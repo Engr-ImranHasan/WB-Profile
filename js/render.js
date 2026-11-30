@@ -60,7 +60,10 @@ window.RENDER = (function () {
         for (let i = 2; i < p.length; i += 2) d += 'L' + p[i] + ' ' + p[i + 1];
       });
       if (!d) return;
-      const p = el('path', { d: d, fill: 'none', stroke: pst.color, 'stroke-width': pst.width,
+      /* a mask pen is a filled white patch (hides whatever is under it) */
+      const filled = penName === 'white';
+      const p = el('path', { d: d, fill: filled ? pst.color : 'none',
+        stroke: filled ? 'none' : pst.color, 'stroke-width': pst.width,
         'stroke-linejoin': 'round' });
       if (pst.dash) p.setAttribute('stroke-dasharray', pst.dash.join(' '));
       g.appendChild(p);

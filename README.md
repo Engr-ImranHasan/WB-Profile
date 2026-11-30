@@ -19,8 +19,10 @@ written **vertically along the rail, in two lines**: the **name** first (bottom)
 **`PI=<invert>   GL=<ground level over the pipe>`** on the line above it. The rail is
 **masked behind the lettering**, so no dotted line ever runs through the text. A utility's
 **wall is never used** — only its diameter (PI ⇄ GL: `GL = PI + Ø`, `PI = GL − Ø`). Every
-invert value of the main pipe is tied to the exact point it names by a **short dotted drop
-onto the invert line with a dot on the pipe**. Level rulings are horizontal dotted lines.
+station of the main pipe carries a **dotted vertical line at its own WB point** (WB-1, WB-2 …),
+with the invert written vertically inside the pipe (`PI=3.149`) on that same line — the pipe
+takes its slope from those points, and the chainage row of the table sits on the same columns.
+Level rulings are horizontal dotted lines.
 
 The level axis always starts at **−2.000** (and only reaches lower when a pipe really runs
 below it); the profile is **centred in the free band above the value table**, so the plot

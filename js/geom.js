@@ -414,37 +414,28 @@ window.GEOM = (function () {
       /* invert tags: parked on the flattest spot of each reach (a steeply rising
          pipe must not slice through the number) and dropped when neighbours
          crowd (short reaches all on one level).                               */
-      /* ---- the invert value of every station is written VERTICALLY inside
-         the pipe band, directly under its own station (WB-1 → WB-2 → …) and is
-         tied to the invert line by a dotted drop, so the number and the point
-         of the pipe it names are one and the same thing.  The pipe name is
-         drawn just above the crown (front) line, along the pipe.           */
+      /* ---- every station: the invert value is written VERTICALLY inside the
+         pipe, exactly under its own WB name, ON the dotted line that marks the
+         station point.  The pipe takes its slope from that same point and the
+         distance row of the table sits on the same column: one vertical line
+         carries WB name → dotted station line → invert value → chainage.    */
       rows.forEach((r, i) => {
         const inv = num(r.inv);
         if (inv === null) return;
-        const s2 = f3(inv), wv = tw(s2, 7.4);
-        const bandPt = sizeOf(r.dia, 1200, r.wall);
-        const crownY = yFor(inv);
-        const soffitY = crownY - bandPt;
         const x = cols[i];
-
-        /* PI = <invert> : vertical, centred on the band, just right of the mast
-           (a station at the very end of the sheet writes to the left instead) */
-        let tx = x + 7;
-        if (tx + wv * 0.75 > plotRight - 1) tx = x - 11;
-        /* the station grid line is masked behind the number */
-        (draw.white = draw.white || []).push([tx - 2.4, crownY - bandPt + 0.6,
-          tx + 5.6, crownY - bandPt + 0.6, tx + 5.6, crownY - 0.6, tx - 2.4, crownY - 0.6,
-          tx - 2.4, crownY - bandPt + 0.6]);
-        const yMid = (crownY + soffitY) / 2 + wv / 2;
-        txt(tx, yMid, 'PI=' + s2, { size: 7.4, rot: -90, align: 'left', color: '#8a0000',
-          weight: 'bold' });
-        reserve([tx - 2, crownY - bandPt, tx + 6, crownY]);
-
-        /* dotted drop from the number down onto the invert line + a dot there */
-        LINE('lead', tx + 1.6, crownY + 0.6, tx + 1.6, crownY + 5.2);
-        POLY('frame', arcPts(tx + 1.6, crownY + 6.4, 1.15, 0, Math.PI * 2, 8), true);
-
+        const bandPt = sizeOf(r.dia, 1200, r.wall);
+        const invY = yFor(inv);                 // invert = bottom edge of the band
+        const crownY = invY - bandPt;           // crown = top edge
+        /* the WB point: one dotted vertical line through the pipe            */
+        LINE('dotm', x, crownY, x, invY);
+        /* the invert level: simple vertical lettering, on the LEFT of that line
+           (a clear gap, nothing written on top of the dotted line)           */
+        const s2 = 'PI=' + f3(inv);
+        const sz = 6.6, wv = tw(s2, sz);
+        const tx = x - 3.6;
+        const yMid = (crownY + invY) / 2 + wv / 2;
+        txt(tx, yMid, s2, { size: sz, rot: -90, align: 'left', color: '#8a0000' });
+        reserve([tx - 6, crownY - 2, x + 2, invY + 2]);
       });
     }
 
@@ -549,12 +540,10 @@ window.GEOM = (function () {
     let minGap = 1e9;
     for (let i = 1; i < xsSorted.length; i++) minGap = Math.min(minGap, xsSorted[i] - xsSorted[i - 1]);
     const horizontal = pipes.length >= 4 && minGap < 13;
+    const rails = [];                        // drawn once the notes are placed
     pipes.forEach(it => {
       const u = it.u, x = it.x, sy = it.sy, R = it.R, useLvl = it.useLvl;
       const glYv = it.glY;
-      /* dotted leader: ground level -> the pipe -> ±0.000 */
-      LINE('lead', x, glYv, x, Math.max(sy + R, zeroY + 2));
-      LINE('dotm', x, Math.min(glYv, sy - R), x, Math.max(sy + R, zeroY + 2));
       /* the pipe section: a CIRCLE whose size is the pipe's own size at 1 : 100
          (the shape never changes, only the diameter does)                    */
       POLY('frame', arcPts(x, sy, R, 0, Math.PI * 2, 24), true);
@@ -571,6 +560,9 @@ window.GEOM = (function () {
       const glShown = it.glv !== null ? it.glv : num(u.gl);
       const piTxt = useLvl !== null ? 'PI=' + f3(useLvl) : '';
       const glTxt = glShown !== null ? 'GL=' + f3(glShown) : '';
+      /* the dotted rail is drawn to a stop we choose here, so it can end just
+         under the note instead of running behind the lettering              */
+      let railGap = null;      // [yTop, yBottom] of the lettering, kept free of dots
 
       /* what is NOT free along a column: the main pipe band, other rings,
          invert tags and the station names at the top                       */
@@ -615,8 +607,8 @@ window.GEOM = (function () {
          sit in the clear band between 0.000 and the pipe band.             */
       const SZ = 6.5;
       const yZeroTop = yFor(0) - 6;                  // just above the zero line
-      const nameCol = x - 5.6;
-      const levCol = x + 3.4;
+      const nameCol = x - 8.2;
+      const levCol = x + 5.2;
       const wName = tw(nm, SZ);
       const levStr = [piTxt, glTxt].filter(Boolean).join('   ') || piTxt || '';
       const wLev = tw(levStr, SZ);
@@ -636,17 +628,16 @@ window.GEOM = (function () {
       const yb = (sA && sB) ? Math.min(sA.yb, sB.yb) : null;
       let drawn = false;
       if (yb !== null) {
-        /* mask both columns (and the rail between them) behind the letters */
-        (draw.white = draw.white || []).push([
-          nameCol - 2.2, yb - wName - 1.2, nameCol + 2.2, yb - wName - 1.2,
-          nameCol + 2.2, yb + 1.2, nameCol - 2.2, yb + 1.2, nameCol - 2.2, yb - wName - 1.2]);
-        (draw.white = draw.white || []).push([
-          levCol - 2.2, yb - wLev - 1.2, levCol + 2.2, yb - wLev - 1.2,
-          levCol + 2.2, yb + 1.2, levCol - 2.2, yb + 1.2, levCol - 2.2, yb - wLev - 1.2]);
         txt(nameCol, yb, nm, { size: SZ, rot: -90, align: 'left', color: '#1c1c1c', weight: 'bold' });
         txt(levCol, yb, levStr, { size: SZ, rot: -90, align: 'left', color: '#1c1c1c' });
+        railGap = [yb - Math.max(wName, wLev) - 4, yb + 9];   // clear of the letters
         drawn = true;
       }
+      /* remember the rail: ground level → the pipe → ±0.000, with a gap where
+         the note is written so no dotted line ever crosses the lettering   */
+      rails.push({ x: x, top: Math.min(glYv, sy - R), bottom: Math.max(sy + R, zeroY + 2),
+        gap: railGap });
+
       /* no room on the rail: write it flat on a free row under the profile  */
       if (!drawn) {
         const str = [nm, piTxt, glTxt].filter(Boolean).join('   ');
@@ -662,6 +653,17 @@ window.GEOM = (function () {
           drawn = true;
           break;
         }
+      }
+    });
+
+    /* the dotted rails (drawn now so they can stop under their own note) */
+    rails.forEach(r => {
+      if (r.gap) {
+        const g0 = r.gap[0], g1 = r.gap[1];            // top / bottom of the note
+        if (r.top < g0 - 2) LINE('dotm', r.x, r.top, r.x, g0 - 2);   // upper piece
+        if (g1 + 2 < r.bottom - 8) LINE('dotm', r.x, g1 + 2, r.x, r.bottom); // zero piece
+      } else if (r.top < r.bottom) {
+        LINE('dotm', r.x, r.top, r.x, r.bottom);
       }
     });
 
@@ -851,12 +853,12 @@ window.GEOM = (function () {
           let sz = ROT;
           if (wv > rowH[k] - 7) sz = Math.max(6.4, ROT * (rowH[k] - 7) / wv);
           const wv2 = tw(g, sz);
-          vcell(cols[i] + (i === 0 ? 9 : 3), tops[k] + Math.min(rowH[k] - 4, wv2 + 4), g, { size: sz });
+          vcell(cols[i] + 3, tops[k] + Math.min(rowH[k] - 4, wv2 + 4), g, { size: sz });
         }
       });
     });
     for (let i = 0; i < rows.length - 1; i++) {
-      const mid = (cols[i] + cols[i + 1]) / 2 + (i === 0 ? 9 : 0);   // clear of the row titles
+      const mid = (cols[i] + cols[i + 1]) / 2;   // centred in its own reach
       const room = cols[i + 1] - cols[i] - 12;
       ROWS_DEF.forEach((rw, k) => {
         if (rw.rot) return;
