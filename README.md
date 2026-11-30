@@ -14,15 +14,20 @@ checkbox is gone); the original sheet stays underneath for reference only.
 **Scale is honest 1 : 100** — the level axis is 28.35 pt per metre *and* the pipe band is
 drawn from the same 28.35 pt/m, so a DN1200 + 30 mm wall (1.260 m outside) is 35.7 pt thick,
 exactly as thick as 1.260 m of level. Utilities are drawn section-true as well, each with a
-dotted rail from the ground level down through its invert to the ±0.000 line, where its
-note is written **vertically along the rail**: `<name>  PI=<invert>  GL=<ground level over
-the pipe>  CV=<cover>` (it shortens itself to name + PI when the sheet is crowded).
-Level rulings are horizontal dotted lines.
+dotted rail from the ground level down through its invert to the ±0.000 line. Its note is
+written **vertically along the rail, in two lines**: `<name>  PI=<invert>  GL=<ground level
+over the pipe>` and `<WB-x → +n m>` (where it crosses). The rail is **masked behind the
+lettering**, so no dotted line ever runs through the text. A utility's **wall is never
+used** — only its diameter (PI ⇄ GL: `GL = PI + Ø`, `PI = GL − Ø`). Level rulings are
+horizontal dotted lines.
 
-The level axis always starts **2.000 m below the lowest level on the sheet** (normally the
-±0.000 line) and the profile is **centred in the free band above the value table**, so the
-plot sits high on the page instead of hugging the caption. The LEGEND and SUMMARY boxes are
-compact (92 pt tall) and live in the space between the profile and the table.
+The level axis always starts at **−2.000** (and only reaches lower when a pipe really runs
+below it); the profile is **centred in the free band above the value table**, so the plot
+sits in the middle of the page instead of hugging the caption. The sheet header is one clean
+block: `PROFILE · SECTION WB · V 1:100 H 1:n` on the caption row, call-outs on the next row,
+and the **station names on the same row as `LEVEL (m)`**. The LEGEND and SUMMARY boxes are
+compact (104 pt tall) and sit between the profile and the table; the legend also spells out
+the abbreviations (`PI = invert level   GL = ground level   CV = cover over pipe top`).
 
 ```
 index.html          ← the app (open this)
@@ -91,17 +96,17 @@ The first panel on every sheet tab is **Input data — this sheet**.
   | **DIA (mm)** | pipe diameter in millimetres — the section is drawn at that size (see below) |
   | **SHAFT** | which WB station the utility is referenced to |
   | **AHEAD OF SHAFT (m)** | distance along the main from that station (+ forward, − backward) — the placement |
-  | **PIPE INVERT LEVEL** | invert of the utility pipe; the ground level is then computed (`GL = invert + dia + 2 × wall`) |
-  | **GROUND LEVEL** | or type the ground level; the invert is then computed (`invert = GL − dia − 2 × wall`) |
-  | **WALL (mm)** | wall thickness of the utility pipe (default 30) |
+  | **PIPE INVERT LEVEL** | invert of the utility pipe (PI); the ground level is then computed (`GL = PI + Ø`) |
+  | **GROUND LEVEL** | or type the ground level; the invert is then computed (`PI = GL − Ø`) |
 
-  The utility sits **exactly at that chainage** (the offset is interpolated along the reach
-  in metres, not snapped to the nearest station). **Any diameter from 10 mm to 4000 mm** is
-  accepted and **the circle is always the pipe's own size at 1 : 100** — a DN1800 is 51 pt
-  across, a DN400 is 11 pt, a Ø40 is 1.1 pt — the shape is a circle at every size, only the
-  diameter changes. The ring sits **on its invert** (bottom of the circle = PI). A grey line
-  under each utility box repeats the arithmetic, e.g.
-  *Invert 7.240 · GL 7.750 m · Ø450 + 30 mm wall · drawn 510 mm at 1:100*.
+  The wall of a utility is **not** part of anything — no field, no arithmetic. The utility
+  sits **exactly at that chainage** (the offset is interpolated along the reach in metres,
+  not snapped to the nearest station). **Any diameter from 10 mm to 4000 mm** is accepted and
+  **the circle is always the pipe's own size at 1 : 100** — a DN1800 is 51 pt across, a
+  DN400 is 11 pt, a Ø40 is 1.1 pt — the shape is a circle at every size, only the diameter
+  changes. The ring sits **on its invert** (bottom of the circle = PI). A grey line under
+  each utility box repeats the arithmetic, e.g.
+  *PI 7.240 m · GL 7.750 m · Ø450 mm · drawn 450 mm at 1:100*.
 
 * **The pipe is drawn to scale from its diameter + wall.** The band thickness is
   `(dia + 2 × wall) × 28.35 pt/m` — i.e. exactly the sheet's vertical scale (V 1:100,

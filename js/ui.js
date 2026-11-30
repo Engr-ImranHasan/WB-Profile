@@ -244,10 +244,10 @@ window.UI = (function () {
     const uh = document.createElement('p');
     uh.className = 'hint';
     uh.textContent = 'Name + dia (mm) + the shaft it belongs to (WB-x) and how far ahead of ' +
-      'that shaft it crosses. Then give EITHER the pipe invert level OR the ground level — ' +
-      'the other one is calculated for you and the box underneath shows the result. ' +
-      'The crossing is drawn at that invert with a dotted rail down to ±0.000, ' +
-      'where its name is written.';
+      'that shaft it crosses. Then give EITHER the pipe invert level (PI) OR the ground level — ' +
+      'the other one is calculated for you (GL = PI + Ø, PI = GL − Ø) and the grey line shows ' +
+      'the result. The crossing is drawn at that invert, at its own size (1:100), with a dotted ' +
+      'rail down to ±0.000; its name, PI and GL are written vertically on the rail.';
     us.appendChild(uh);
     (sd.utils || []).forEach((u, j) => us.appendChild(utilEditor(u, sd, j, page.sheet)));
     const addUtil = document.createElement('button');
@@ -332,15 +332,16 @@ window.UI = (function () {
     const lv = window.GEOM.num(u.level);
     const gl = window.GEOM.num(u.gl);
     const dia = window.GEOM.diaMM(u.dia || u.text, 300);
-    const wall = (window.GEOM.num(u.wall) === null ? 30 : window.GEOM.num(u.wall));
-    const od = (dia + 2 * wall) / 1000;
+    /* the wall of a utility is never part of the drawing or the arithmetic:
+       the pipe is its own diameter, nothing more                           */
+    const od = dia / 1000;
     const inv = lv !== null ? lv : (gl !== null ? gl - od : (glHere !== null ? glHere - 1.5 : null));
     const gTop = gl !== null ? gl : (inv !== null && glHere !== null ? inv + od : glHere);
     if (inv === null) return 'GL unknown — fill the station levels or type an invert / ground level';
     const gTxt = (gTop !== null ? gTop.toFixed(3) + ' m' : '?') +
       (lv === null && gl === null ? '   (auto: 1.500 under GL)' : '');
-    return 'Invert ' + inv.toFixed(3) + ' m   ·   GL ' + gTxt + '   ·   Ø' + dia + ' + ' + wall +
-      ' mm wall   ·   drawn ' + (dia + 2 * wall) + ' mm at 1:100';
+    return 'PI ' + inv.toFixed(3) + ' m   ·   GL ' + gTxt + '   ·   Ø' + dia +
+      ' mm   ·   drawn ' + dia + ' mm at 1:100';
   }
 
   /* one utility / connection row:
@@ -386,8 +387,7 @@ window.UI = (function () {
     let link = window.GEOM.num(u.level) !== null ? 'inv'
       : (window.GEOM.num(u.gl) !== null ? 'gl' : null);
     const reLink = () => {
-      const w = (window.GEOM.num(u.wall) === null ? 30 : window.GEOM.num(u.wall));
-      const od = (window.GEOM.diaMM(u.dia || u.text, 300) + 2 * w) / 1000;
+      const od = window.GEOM.diaMM(u.dia || u.text, 300) / 1000;
       if (link === 'inv' && window.GEOM.num(u.level) !== null) {
         u.gl = +(window.GEOM.num(u.level) + od).toFixed(3);
         glInp.value = u.gl;
@@ -429,8 +429,7 @@ window.UI = (function () {
         link = v === '' ? link : 'inv';
         const n = window.GEOM.num(v);
         if (n !== null) {
-          const w = (window.GEOM.num(u.wall) === null ? 30 : window.GEOM.num(u.wall));
-          const od = (window.GEOM.diaMM(u.dia || u.text, 300) + 2 * w) / 1000;
+          const od = window.GEOM.diaMM(u.dia || u.text, 300) / 1000;
           u.gl = +(n + od).toFixed(3);
           glInp.value = u.gl;
         }
@@ -444,8 +443,7 @@ window.UI = (function () {
         link = v === '' ? link : 'gl';
         const n = window.GEOM.num(v);
         if (n !== null) {
-          const w = (window.GEOM.num(u.wall) === null ? 30 : window.GEOM.num(u.wall));
-          const od = (window.GEOM.diaMM(u.dia || u.text, 300) + 2 * w) / 1000;
+          const od = window.GEOM.diaMM(u.dia || u.text, 300) / 1000;
           u.level = +(n - od).toFixed(3);
           lvl.value = u.level;
         }
@@ -457,10 +455,6 @@ window.UI = (function () {
     /* ---- fourth row: wall + the calculation that will be drawn ---- */
     const row4 = document.createElement('div');
     row4.className = 'urow';
-    const uwall = input({ value: u.wall === undefined || u.wall === null ? '' : u.wall,
-      placeholder: '30', class: 'num' }, v => { u.wall = v === '' ? null : v; });
-    uwall.title = 'Wall thickness in mm (default 30)';
-    field('WALL (mm)', uwall, '0 0 72px', row4);
     const info = document.createElement('div');
     info.className = 'uinfo';
     info.textContent = utilInfo(u, sheetNum);
@@ -468,7 +462,7 @@ window.UI = (function () {
     box.appendChild(row4);
 
     const refreshInfo = () => { info.textContent = utilInfo(u, sheetNum); };
-    [tag, dia, off, lvl, glInp, uwall].forEach(el => el.addEventListener('input', refreshInfo));
+    [tag, dia, off, lvl, glInp].forEach(el => el.addEventListener('input', refreshInfo));
     stSel.addEventListener('change', refreshInfo);
 
     /* empty invert + empty ground level: show the automatic value as a hint */

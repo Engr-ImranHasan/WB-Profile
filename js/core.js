@@ -22,6 +22,7 @@ window.APP = (function () {
     dashZero: { color: '#555555', width: 0.5,  dash: [1.6, 1.9] },   // ±0.000 line
     lead:     { color: '#333333', width: 0.4,  dash: [1.0, 1.8] },   // utility leader
     dotm:     { color: '#3a3a3a', width: 0.7,  dash: [1.6, 1.6] },   // utility rail (dotted)
+    white: { color: '#ffffff', width: 0.5 },   // mask: hides a rail behind text
     red:   { color: '#e00000', width: 1.15 },  // pipe + invert band
     blue:  { color: '#0000ff', width: 0.9 }
   };

@@ -164,6 +164,8 @@ window.EXPORTER = (function () {
         Object.keys(geo.gen.draw).forEach(pen => {
           const pst = A.PENS[pen] || A.PENS.frame;
           const rgb = hex2rgb(pst.color);
+          const isMask = pen === 'white';        // a filled patch, not a line
+          if (isMask) { pdf.setFillColor(rgb[0], rgb[1], rgb[2]); }
           pdf.setDrawColor(rgb[0], rgb[1], rgb[2]);
           pdf.setLineWidth(pst.width);
           /* dotted level lines / leaders keep their dash pattern in the PDF */
@@ -178,7 +180,9 @@ window.EXPORTER = (function () {
             if (pts.length < 2) return;
             const deltas = [];
             for (let k = 1; k < pts.length; k++) deltas.push([pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]]);
-            try { pdf.lines(deltas, pts[0][0], pts[0][1], [1, 1], 'S', false); } catch (e) {}
+            try {
+              pdf.lines(deltas, pts[0][0], pts[0][1], [1, 1], isMask ? 'F' : 'S', !!isMask);
+            } catch (e) {}
           });
         });
       }
@@ -399,6 +403,7 @@ window.EXPORTER = (function () {
       /* generated geometry: one layer per pen */
       if (geo.gen) {
         Object.keys(geo.gen.draw).forEach(penName => {
+          if (penName === 'white') return;   // on-screen masks have no place in CAD
           const pst = A.PENS[penName] || A.PENS.frame;
           const layer = layerNameFor(penName);
           const color = dxfColor(pst.color);
