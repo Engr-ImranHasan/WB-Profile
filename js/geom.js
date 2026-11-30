@@ -262,7 +262,11 @@ window.GEOM = (function () {
        left over instead of hugging the caption                              */
     const bandTop = REGEN[1] + 30;                    // just under the caption row
     let plotTop = bandTop;                            // final value set below
-    const plotLeft = REGEN[0] + 196;                  // room for table titles
+    /* the utility notes near ±0.000 need free columns; place the profile a
+       little further in when that costs the plot almost nothing (a wide sheet
+       has spare width, a tight one keeps its room)                        */
+    const wideLeft = (REGEN[2] - REGEN[0]) > 640 ? 236 : 196;
+    const plotLeft = REGEN[0] + wideLeft;             // room for table titles
     const plotRight = REGEN[2] - 20;
     const axisX = plotLeft - 30;                      // level axis
     const tblX0 = plotLeft;                           // table starts under the plot
@@ -297,7 +301,7 @@ window.GEOM = (function () {
     capY = plotTop - 34; callY = plotTop - 21; nameY = plotTop - 10;
     const tBot = tTop + tTotal;
     const matRow = tBot + 15;                         // extra "Material" line
-    const chY = tBot + 26;                            // chainage row
+    const chY = tBot + 30;                            // chainage row (clear of the rule)
     const tops = [];
     let cur0 = tTop;
     rowH.forEach(h => { tops.push(cur0); cur0 += h; });
@@ -504,6 +508,8 @@ window.GEOM = (function () {
       Math.abs(y - (b[1] + b[3]) / 2) < (R + (b[3] - b[1]) / 2) + 5);
 
     const zeroY = yFor(0);                 // the ±0.000 level of the sheet
+    const obstacles = [];                  // rings / notes the masts must dodge
+    const noteBoxes = [];                  // utility notes already written
     const pipes = items.filter(it => it.u.type !== 'label')
       .sort((a, b) => diaMM(b.u.dia || b.u.text, 300) - diaMM(a.u.dia || a.u.text, 300));
 
@@ -533,6 +539,7 @@ window.GEOM = (function () {
       taken.push([x - R, sy - R, x + R, sy + R]);
       it.sy = sy; it.R = R; it.useLvl = useLvl; it.glv = glv;
       it.glY = glv !== null ? yFor(glv) : yTop;
+      obstacles.push([x - R - 1, sy - R - 1, x + R + 1, sy + R + 1]);
     });
 
     /* ---------------- pass 2: the dotted rail + the note ON the rail ------
@@ -549,7 +556,10 @@ window.GEOM = (function () {
     const xsSorted = pipes.map(q => q.x).sort((a, b) => a - b);
     let minGap = 1e9;
     for (let i = 1; i < xsSorted.length; i++) minGap = Math.min(minGap, xsSorted[i] - xsSorted[i - 1]);
-    const horizontal = pipes.length >= 4 && minGap < 13;
+    /* only a genuinely jammed pair (a couple of metres apart) forces the whole
+       sheet to flat labels — otherwise the notes stay vertical and the column
+       search below shifts the crowded ones sideways                     */
+    const horizontal = pipes.length >= 3 && minGap < 7;
     const rails = [];                        // drawn once the notes are placed
     pipes.forEach(it => {
       const u = it.u, x = it.x, sy = it.sy, R = it.R, useLvl = it.useLvl;
@@ -598,17 +608,45 @@ window.GEOM = (function () {
         }
         return false;
       };
+      /* why a column is not free: 'band' (the main pipe / invert tag),
+         'ring' (another utility section) or 'note' (already written text)   */
+      const blockedBy = (xa, ya, xb, yb) => {
+        if (ya > yb) { const t2 = ya; ya = yb; yb = t2; }
+        for (let i = 0; i < rows.length; i++) {
+          const iv = num(rows[i].inv);
+          if (iv === null) continue;
+          const a = yFor(iv), b = a - sizeOf(rows[i].dia, 1200, rows[i].wall);
+          const xi = cols[i];
+          const xj = (cols[i + 1] !== undefined) ? cols[i + 1] : xi + 60;
+          if (xb < xi - 2 || xa > xj + 2) continue;
+          if (yb > Math.min(a, b) - 3 && ya < Math.max(a, b) + 3) return 'band';
+        }
+        for (const b of tagBoxes) {
+          if (xb < b[0] - 1 || xa > b[2] + 1) continue;
+          if (yb > b[1] - 1 && ya < b[3] + 1) return 'band';
+        }
+        for (const q of pipes) {
+          if (q === it) continue;
+          if (xb < q.x - q.R - 3 || xa > q.x + q.R + 3) continue;
+          if (yb > q.sy - q.R - 3 && ya < q.sy + q.R + 3) return 'ring';
+        }
+        for (const b of noteBoxes) {
+          if (xb < b[0] - 1 || xa > b[2] + 1) continue;
+          if (yb > b[1] - 1 && ya < b[3] + 1) return 'note';
+        }
+        return null;
+      };
       const freeSpans = (xc, ya, yb) => {
         const out = [];
         let startY = ya;
         const step = 1.5;
         for (let yy = ya; yy <= yb + 1e-6; yy += step) {
           if (blocked(xc - 2, yy - step, xc + 2, yy)) {
-            if (yy - step - startY > 5) out.push([startY, yy - step]);
+            if (yy - step - startY > 5) out.push([startY, yy - step, blockedBy(xc - 2, yy - step, xc + 2, yy)]);
             startY = yy;
           }
         }
-        if (yb - startY > 5) out.push([startY, yb]);
+        if (yb - startY > 5) out.push([startY, yb, null]);
         return out;
       };
       /* TWO vertical columns side by side on the rail, both starting a little
@@ -634,13 +672,36 @@ window.GEOM = (function () {
         return (yb2 - need >= sp[0] + 0.5) ? { yb: yb2, sp: sp } : null;
       };
       const need = Math.max(wName, wLev);
-      const sA = stripAt(nameCol, need), sB = stripAt(levCol, need);
-      const yb = (sA && sB) ? Math.min(sA.yb, sB.yb) : null;
+      /* the note keeps its two columns ON the rail when the rail is free just
+         above ±0.000.  If a big section (a Ø1800, say) sits there, the pair of
+         columns is shifted sideways — only for its own length — and a short
+         leader ties it back to its rail, so nothing is lost or overprinted. */
+      let nameAt = nameCol, levAt = levCol, best = null;
+      const offsets = [0, -9, 9, -18, 18, -27, 27, -36, 36, -45, 45];
+      for (const dx of offsets) {
+        const nc = nameCol + dx, lc = levCol + dx;
+        if (nc - 4 < plotLeft || lc + 4 > plotRight) continue;
+        const sA = stripAt(nc, need), sB = stripAt(lc, need);
+        if (!sA || !sB) continue;
+        const pen = Math.min(Math.abs(dx), 3);
+        if (!best || pen < best.pen) best = { dx: dx, yb: Math.min(sA.yb, sB.yb), pen: pen };
+        if (dx === 0) break;
+      }
       let drawn = false;
-      if (yb !== null) {
-        txt(nameCol, yb, nm, { size: SZ, rot: -90, align: 'left', color: '#1c1c1c', weight: 'bold' });
-        txt(levCol, yb, levStr, { size: SZ, rot: -90, align: 'left', color: '#1c1c1c' });
+      if (best) {
+        nameAt = nameCol + best.dx; levAt = levCol + best.dx;
+        const yb = best.yb;
+        txt(nameAt, yb, nm, { size: SZ, rot: -90, align: 'left', color: '#1c1c1c', weight: 'bold' });
+        txt(levAt, yb, levStr, { size: SZ, rot: -90, align: 'left', color: '#1c1c1c' });
         railGap = [yb - Math.max(wName, wLev) - 4, yb + 9];   // clear of the letters
+        /* the black station line steps aside for the same strip             */
+        obstacles.push([nameAt - 3, railGap[0], levAt + 3, railGap[1]]);
+        noteBoxes.push([nameAt - 3, railGap[0], levAt + 3, railGap[1]]);
+        /* a short leader when the note had to leave its own rail            */
+        if (Math.abs(best.dx) > 2) {
+          LINE('lead', x, railGap[0] + 6, (best.dx < 0 ? levAt + 3 : nameAt - 3), railGap[0] + 6);
+        }
+        it.noteAt = [nameAt, levAt, railGap[0], railGap[1]];
         drawn = true;
       }
       /* remember the rail: ground level → the pipe → ±0.000, with a gap where
@@ -694,6 +755,37 @@ window.GEOM = (function () {
       const glY = gl !== null ? yFor(gl) : plotBottom;
       LINE('frame', x, plotTop, x, glY);
     });
+    /* ---- every WB point gets ONE black vertical line straight down to the
+       ±0.000 level (it also carries the ground level down to the invert and
+       the chainage, which is what a station line is for on a profile).  Where
+       a utility ring or its note sits on that line, the line steps aside for
+       the glyph and carries on underneath.                               */
+    {
+      rows.forEach((r, i) => {
+        const x = cols[i];
+        if (x === undefined) return;
+        const gl0 = num(r.gl);
+        const yTopS = gl0 !== null ? yFor(gl0) : plotTop;
+        const yEnd = zeroY;
+        const hit = (ya, yb) => obstacles.some(b =>
+          x > b[0] - 1.4 && x < b[2] + 1.4 && yb > b[1] && ya < b[3]);
+        let y = yTopS, guard = 0;
+        while (y < yEnd - 0.6 && guard++ < 60) {
+          /* is anything in the way in the next 1 pt? walk down to it */
+          let block = null;
+          obstacles.forEach(b => {
+            if (x > b[0] - 1.4 && x < b[2] + 1.4 && b[3] > y && b[1] < yEnd) {
+              if (!block || b[1] < block[1]) block = b;
+            }
+          });
+          if (!block) break;
+          const stop = Math.max(y, block[1] - 1.2);
+          if (stop > y + 0.4) LINE('frame', x, y, x, stop);
+          y = Math.max(stop, block[3] + 1.2);
+        }
+        if (y < yEnd - 0.4) LINE('frame', x, y, x, yEnd);
+      });
+    }
     {
       const SZN = 7.8;
       let lastRight = -1e9;

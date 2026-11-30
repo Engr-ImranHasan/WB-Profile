@@ -18,8 +18,10 @@ dotted rail from the ground level down through its invert to the ±0.000 line. I
 written **vertically along the rail, in two lines**: the **name** first (bottom), then
 **`PI=<invert>   GL=<ground level over the pipe>`** on the line above it. The rail is
 **masked behind the lettering**, so no dotted line ever runs through the text. A utility's
-**wall is never used** — only its diameter (PI ⇄ GL: `GL = PI + Ø`, `PI = GL − Ø`). Every
-station of the main pipe carries a **dotted vertical line at its own WB point** (WB-1, WB-2 …),
+**wall is never used** — only its diameter (PI ⇄ GL: `GL = PI + Ø`, `PI = GL − Ø`). Every station also carries a **black vertical line straight down to ±0.000**
+(the station line of a profile: it ties the ground level, the invert and the chainage of
+that WB together; it steps aside for a utility section or its note and carries on below).
+Every station of the main pipe carries a **dotted vertical line at its own WB point** (WB-1, WB-2 …),
 with the invert written vertically inside the pipe (`PI=3.149`) on that same line — the pipe
 takes its slope from those points, and the chainage row of the table sits on the same columns.
 Level rulings are horizontal dotted lines.
@@ -126,6 +128,12 @@ The first panel on every sheet tab is **Input data — this sheet**.
   1 m = 28.35 pt) — so DN1200 with a 30 mm wall is 1.26 m = 35.7 pt thick and DN300 is
   0.36 m = 10.2 pt thick. **Wall** is a per-row column (blank = 30 mm) and the same wall
   is used for the utility circles.
+* **Drawing data = rev. 3** (drawings DC101D-05-01 / -02): the station and utility
+  tables of sheets 1 and 2 were re-read from the current issue — sheet 1 utility levels
+  (5.309 / 4.898 / 5.446 / 5.357 / 5.263 / 5.422 / 4.944 / 5.354 m) and sheet 2
+  (dn800 4.358, 1HDPE 5.478, 1HDPE 5.314, dn1000 3.310, dn1800 2.519) plus the invert of
+  WB-12 (0.865) and WB-12A (0.843). A document saved by an older build is rebuilt from
+  this data on first start (titles / cover / schedule are kept).
 * **Cover depth = GL − Invert − (Dia + 2 × wall).** The *Depth* column (and the value
   table, the summary and the utility level) all use it: sheet 1, GL 6.222 / IL 3.100 with
   DN1200 + 30 mm wall → 6.222 − 3.100 − 1.260 = **1.862 m** (the plain GL−IL is 3.122 m).

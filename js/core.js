@@ -6,6 +6,7 @@ window.APP = (function () {
 
   const DATA = window.PROFILE_DATA;
   const SEED = window.PROFILE_SEED || {};
+  const DOC_VERSION = 3;      // bump when the drawing data itself is re-issued
   const STORE_KEY = 'profile-editor-doc-v2';
   const OLD_KEY = 'profile-editor-doc-v1';
 
@@ -81,7 +82,7 @@ window.APP = (function () {
       rev: r.cells.rev || '', desc: r.cells.desc || '', date: r.cells.date || ''
     }));
     return {
-      version: 2,
+      version: DOC_VERSION,
       useGenerator: true,
       project: {
         contractTitle: (d.contractTitle || []).slice(),
@@ -159,15 +160,25 @@ window.APP = (function () {
         }));
     });
     d.useGenerator = true;            // the data table is the only source now
-    d.version = 2;
+    d.version = DOC_VERSION;
     d.overrides = d.overrides && typeof d.overrides === 'object' ? d.overrides : {};
     return d;
   }
 
+  /* Documents saved before the data update of rev. 3 keep their titles, cover
+     and schedule, but their station / utility tables are rebuilt from the new
+     drawing data (the rows and utilities of the project itself).            */
   function migrate(d) {
     const fresh = buildDefaultDoc();
     if (!d) return fresh;
-    if (d.version === 2) return sanitiseDoc(d, fresh);
+    if (d.version === DOC_VERSION) return sanitiseDoc(d, fresh);
+    if (d.version === 2) {
+      const keep = { project: d.project, cover: d.cover, sheets: d.sheets,
+        schedule: d.schedule, overrides: d.overrides, autoSyncRevision: d.autoSyncRevision };
+      const kept = sanitiseDoc(fresh, fresh);
+      Object.keys(keep).forEach(k => { if (keep[k] !== undefined) kept[k] = keep[k]; });
+      return sanitiseDoc(kept, fresh);
+    }
     /* v1 -> v2: keep the title-block / schedule edits, (re)build the data tables */
     fresh.project = d.project || fresh.project;
     fresh.cover = d.cover || fresh.cover;
