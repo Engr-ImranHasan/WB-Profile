@@ -75,7 +75,7 @@ The first panel on every sheet tab is **Input data — this sheet**.
 | **Stn** | station number (WB-9, WB-10 …) | read-only, follows the row order |
 | **GL** | ground level (m) | |
 | **Invert** | pipe invert level (m) | |
-| **Depth** | cover depth (m) | *linked*: type a depth and the invert is recalculated (GL − depth); leave it empty and the depth is computed from GL − invert |
+| **Depth** | cover depth (m) | *linked*: type a depth and the invert is recalculated (GL − depth − 1.206); leave it empty and the depth is computed as **GL − PI − 1.206** (1.206 m = outside Ø of the DN1200 main pipe) |
 | **Length** | pipe length to the next station (m) | drives the chainage (**Dist**) |
 | **Dia** | diameter text (DN1200, Ø800 …) | also sets the thickness of the red pipe band |
 | **Mat** | pipe material (GRP, HDPE …) | |

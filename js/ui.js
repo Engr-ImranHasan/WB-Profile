@@ -76,7 +76,7 @@ window.UI = (function () {
     { k: 'gl', label: 'GL', w: 52, kind: 'num' },
     { k: 'inv', label: 'Invert', w: 54, kind: 'num' },
     { k: 'depth', label: 'Depth', w: 50, kind: 'num' },
-    { k: 'len', label: 'Length', w: 48, kind: 'num' },
+    { k: 'len', label: 'Length (m)', w: 60, kind: 'num' },
     { k: 'dia', label: 'Dia', w: 52, kind: 'text' },
     { k: 'wall', label: 'Wall', w: 40, kind: 'num' },
     { k: 'mat', label: 'Mat', w: 38, kind: 'text' },
@@ -115,7 +115,7 @@ window.UI = (function () {
     const hint = document.createElement('p');
     hint.className = 'hint';
     hint.textContent = 'GL, Invert, Length, Dia (+ optional Wall, Depth, Material). ' +
-      'Cover Depth = GL − Invert − (Dia + 2 × Wall) is calculated automatically and ' +
+      'Cover Depth = GL − Invert − 1.206 (Ø outside) is calculated automatically and ' +
       'the pipe is drawn to scale from the same numbers.';
     sec.appendChild(hint);
 
@@ -136,6 +136,22 @@ window.UI = (function () {
     tbl.appendChild(thead);
 
     const tb = document.createElement('tbody');
+    const distInps = [], lenInps = [];
+    /* Either box can be typed in: the pipe length gives the chainage, or the
+       chainage gives the length of the reach that ends on that station.      */
+    const syncChain = () => {
+      const data = A.getSheetData(page.sheet);
+      if (!data) return;
+      distInps.forEach((el, k) => {
+        const ch = window.GEOM.chainage(data, k);
+        if (document.activeElement !== el && isFinite(ch)) el.value = +ch.toFixed(1);
+      });
+      lenInps.forEach((el, k) => {
+        const v = sd.rows[k] && sd.rows[k].len;
+        if (document.activeElement !== el && v !== '' && v !== null && v !== undefined &&
+            isFinite(+v)) el.value = (+v).toFixed(1);
+      });
+    };
     sd.rows.forEach((r, i) => {
       const tr = document.createElement('tr');
       COLS.forEach(c => {
@@ -156,6 +172,8 @@ window.UI = (function () {
         if (c.kind === 'num') inp.classList.add('num');
         if (c.k === 'depth') inp.placeholder = autoDepth(r, sd, i);
         if (c.k === 'wall') inp.placeholder = '30';
+        if (c.k === 'dist') distInps[i] = inp;
+        if (c.k === 'len') lenInps[i] = inp;
         inp.addEventListener('input', () => {
           if (c.k === 'dist') {
             /* distance drives the previous pipe length */
@@ -165,11 +183,13 @@ window.UI = (function () {
               r.len = +(d - prev).toFixed(1);
               const lenInp = inp.parentNode.parentNode.children[4].querySelector('input');  // Length
               if (lenInp) lenInp.value = r.len;
+              syncChain();
               A.save(); repaint();
             }
             return;
           }
           r[c.k] = inp.value;
+          if (c.k === 'len') syncChain();      // distance row follows the length
           /* the greyed depth hint follows every GL / invert / dia / wall edit */
           if (c.k !== 'depth') {
             const dp2 = inp.parentNode.parentNode.children[3].querySelector('input');
@@ -179,8 +199,7 @@ window.UI = (function () {
           if (c.k === 'depth') {
             const gl = window.GEOM.num(r.gl), d = window.GEOM.num(inp.value);
             if (gl !== null && d !== null) {
-              const wall = (window.GEOM.num(r.wall) === null ? 30 : window.GEOM.num(r.wall));
-              const od = (window.GEOM.diaMM(r.dia, 1200) + 2 * wall) / 1000;
+              const od = window.GEOM.outerCoverM(r);      // GL − depth − 1.206
               r.inv = +(gl - d - od).toFixed(3);
               const invInp = inp.parentNode.parentNode.children[2].querySelector('input');
               if (invInp && invInp !== document.activeElement) invInp.value = r.inv;
@@ -192,9 +211,10 @@ window.UI = (function () {
         inp.addEventListener('change', () => {
           if (c.kind === 'num' && inp.value !== '') {
             const n = window.GEOM.num(inp.value);
-            if (n !== null) inp.value = (c.k === 'len') ? n.toFixed(1) : n.toFixed(3);
+            if (n !== null) inp.value = (c.k === 'len' || c.k === 'dist') ? n.toFixed(1) : n.toFixed(3);
           }
           r[c.k] = inp.value;
+          if (c.k === 'len' || c.k === 'dist') syncChain();
           const dp = inp.parentNode.parentNode.children[3].querySelector('input');
           if (dp && c.k !== 'depth') dp.placeholder = autoDepth(r, sd, i);
           commit();

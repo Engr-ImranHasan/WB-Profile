@@ -33,19 +33,29 @@ window.GEOM = (function () {
     const w = num(r && r.wall);
     return w === null ? WALL_MM : w;
   }
-  /* outside diameter of the main pipe, in metres (used for the cover depth) */
+  /* outside diameter of the main pipe, in metres (the pipe itself) */
   function outerM(r) {
     if (!r) return 0;
     return (diaMM(r.dia, 1200) + 2 * wallMM(r)) / 1000;
   }
-  /* Cover depth = GL − Invert − (Dia + 2 × wall).
-     e.g. GL 6.222, IL 3.100, DN1200 + 30 mm wall → 6.222 − 3.100 − 1.260 = 1.862 m.
+  /* Cover depth = GL − PI − OD, where OD is the 1.206 m the DN1200 main pipe
+     really occupies on this job (drawing DC101D): 1.2 m bore + 2 × 3 mm of
+     wall / lining.  The wall box (30 mm) stays an input of the band and the
+     summary, but the COVER is measured on the drawing's outer Ø.
      A hand-typed depth still wins (it then re-computes the invert).          */
+  const OD_COVER_M = 1.206;
+  function outerCoverM(r) {
+    if (!r) return OD_COVER_M;
+    const dn = diaMM(r.dia, 1200);
+    /* other sizes keep the same relationship (bore + 6 mm of wall) */
+    return dn === 1200 ? OD_COVER_M : (dn + 2 * wallMM(r)) / 1000;
+  }
+  /* Cover depth = GL − Invert − OD  (e.g. 6.222 − 3.100 − 1.206 = 1.916 m)    */
   function depthOf(r) {
     const d = num(r.depth);
     if (d !== null) return d;
     const gl = num(r.gl), inv = num(r.inv);
-    return (gl !== null && inv !== null) ? gl - inv - outerM(r) : null;
+    return (gl !== null && inv !== null) ? gl - inv - outerCoverM(r) : null;
   }
   /* true pipe depth (no reduction) — used for the summary line "Pipe depth"  */
   function glInvOf(r) {
@@ -216,7 +226,7 @@ window.GEOM = (function () {
       { label: 'Cover Depth',       rot: true,  thick: true },
       { label: 'Diameter',          rot: false, thick: false },
       { label: 'Slope',             rot: false, thick: false },
-      { label: 'Pipe Length',       rot: false, thick: true }
+      { label: 'Pipe Length (m)',   rot: false, thick: true }
     ];
     const rowVal = (k, r, i) => {
       if (k === 0) return f3(num(r.gl));
@@ -746,7 +756,12 @@ window.GEOM = (function () {
       LINE('dash', c2, r2 - 2, c2 + 16, r2 - 2);
       txt(c2 + 16, r2 + 2.6, 'Level grid (dotted)', { size: 6.6 });
       txt(c2, r3 + 2.6, 'V 1:100   H 1:' + hDenom, { size: 6.6 });
-      txt(c1, r3 + 15, 'PI = invert level   GL = ground level   CV = cover over pipe top',
+      /* the arithmetic of the drawing, spelled out under the legend rows  */
+      txt(c1, r3 + 15, 'PI = invert level    GL = ground level',
+        { size: 6.4, color: '#555555' });
+      txt(c1, r3 + 23, 'CV = cover = GL - PI - 1.206 m  (outside Ø of DN1200)',
+        { size: 6.4, color: '#555555' });
+      txt(c2, r3 + 15, 'Length = distance - previous distance',
         { size: 6.4, color: '#555555' });
 
       /* ---------- data summary (right) ---------- */
@@ -757,7 +772,7 @@ window.GEOM = (function () {
         if (iv !== null) invs.push(iv);
         if (d !== null) dps.push(d);
         if (g !== null && iv !== null) gis.push(g - iv);
-        wa.push(wallMM(r) / 1000); od.push(outerM(r));
+        wa.push(wallMM(r) / 1000); od.push(outerCoverM(r));
       });
       const mn = a => a.length ? Math.min.apply(null, a) : null;
       const mx = a => a.length ? Math.max.apply(null, a) : null;
@@ -776,10 +791,10 @@ window.GEOM = (function () {
         ['Invert level', f3(mn(invs)) + ' … ' + f3(mx(invs)) + ' m'],
         ['Pipe depth (GL-Invert)', f3(mn(gis)) + ' … ' + f3(mx(gis)) + ' m'],
         ['Cover depth', f3(mn(dps)) + ' … ' + f3(mx(dps)) + ' m'],
-        ['Wall / outside Ø', (mn(wa) === mx(wa) ? String(Math.round(mn(wa) * 1000)) :
-          Math.round(mn(wa) * 1000) + '…' + Math.round(mx(wa) * 1000)) + ' mm   Ø' +
-          (mn(od) === mx(od) ? String(Math.round(mn(od) * 1000)) :
-            Math.round(mn(od) * 1000) + '…' + Math.round(mx(od) * 1000))]
+        ['Outside Ø (for cover)', 'Ø' + (mn(od) === mx(od) ? String(Math.round(mn(od) * 1000)) :
+          Math.round(mn(od) * 1000) + '…' + Math.round(mx(od) * 1000))],
+        ['Wall / lining', (mn(wa) === mx(wa) ? String(Math.round(mn(wa) * 1000)) :
+          Math.round(mn(wa) * 1000) + '…' + Math.round(mx(wa) * 1000)) + ' mm']
       ];
       items.forEach((it, i) => {
         const yy = by + 26 + i * 9.6;
@@ -889,7 +904,7 @@ window.GEOM = (function () {
       box: [REGEN[0], REGEN[1], REGEN[2], REGEN[3]],
       plot: [plotLeft, plotTop, plotRight, plotBottom],
       ticks: ticks, vmin: vmin, vmax: vmax, rowTitles: [],
-      slopeOf: slopeOf, depthOf: depthOf, f3: f3, f1: f1, num: num
+      slopeOf: slopeOf, depthOf: depthOf, outerCoverM: outerCoverM, f3: f3, f1: f1, num: num
     };
   }
 
@@ -922,6 +937,6 @@ window.GEOM = (function () {
     return out;
   }
 
-  return { build, chainage, num, depthOf, slopeOf, f3, f1, diaMM, REGEN,
+  return { build, chainage, num, depthOf, outerCoverM, OD_COVER_M, slopeOf, f3, f1, diaMM, REGEN,
            levelAtOff: levelAtOff, outerM: outerM, wallMM: wallMM };
 })();
