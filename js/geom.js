@@ -208,8 +208,8 @@ window.GEOM = (function () {
     const hasLabels = utils.some(u => u.type === 'label');
 
     /* ---- value table, pinned to the bottom of the regenerated area ------- */
-    const TITLE = 10.2, VAL = 8.4, ROT = 8.0;
-    const ROW_H = 16, ROT_H = 34;
+    const TITLE = 9.2, VAL = 8.0, ROT = 7.6;
+    const ROW_H = 17, ROT_H = 38;
     const ROWS_DEF = [
       { label: 'Ground Level',      rot: true,  thick: false },
       { label: 'Pipe Invert Level', rot: true,  thick: false },
@@ -252,7 +252,7 @@ window.GEOM = (function () {
        left over instead of hugging the caption                              */
     const bandTop = REGEN[1] + 30;                    // just under the caption row
     let plotTop = bandTop;                            // final value set below
-    const plotLeft = REGEN[0] + 150;                  // room for table titles
+    const plotLeft = REGEN[0] + 196;                  // room for table titles
     const plotRight = REGEN[2] - 20;
     const axisX = plotLeft - 30;                      // level axis
     const tblX0 = plotLeft;                           // table starts under the plot
@@ -838,11 +838,14 @@ window.GEOM = (function () {
       LINE(rw.thick ? 'fig' : 'line', tblX0, tops[k] + rowH[k], tblRight, tops[k] + rowH[k]);
     });
     LINE('line', tblX0, matRow + 5, tblRight, matRow + 5);
+    /* the row titles sit on the LEFT, in the gutter, right-aligned against the
+       table edge — a little tighter than the drawing's old labels so the whole
+       block reads as one column                                          */
     ROWS_DEF.forEach((rw, k) => {
-      const base = tops[k] + (rw.rot ? 12.5 : 11.6);
-      txt(tblX0 - 8, base, rw.label, { size: TITLE, align: 'right', weight: 'bold' });
+      const base = tops[k] + (rw.rot ? 13.6 : 12.4);   // baselines far enough apart
+      txt(tblX0 - 15, base, rw.label, { size: TITLE, align: 'right', weight: 'bold' });
     });
-    txt(tblX0 - 8, matRow, 'Material', { size: TITLE, align: 'right', weight: 'bold' });
+    txt(tblX0 - 15, matRow, 'Material', { size: TITLE, align: 'right', weight: 'bold' });
     ROWS_DEF.forEach((rw, k) => {
       rows.forEach((r, i) => {
         const g = rowVal(k, r, i);

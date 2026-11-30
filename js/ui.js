@@ -103,7 +103,13 @@ window.UI = (function () {
     csvBtn.className = 'btn ghost small';
     csvBtn.textContent = 'CSV';
     csvBtn.addEventListener('click', () => downloadCSV(page.sheet, sd));
-    bar.appendChild(pasteBtn); bar.appendChild(csvBtn);
+    const addBtn = document.createElement('button');
+    addBtn.className = 'btn small';
+    addBtn.textContent = '+ Add station';
+    addBtn.title = 'Add the next WB station to this sheet — GL, invert, diameter, ' +
+      'wall, material, pipe length and the distance row are all filled in automatically';
+    addBtn.addEventListener('click', () => addStation(page.sheet));
+    bar.appendChild(pasteBtn); bar.appendChild(csvBtn); bar.appendChild(addBtn);
     sec.appendChild(bar);
 
     const hint = document.createElement('p');
@@ -271,6 +277,71 @@ window.UI = (function () {
       const first = box.querySelector('input');
       if (first) first.focus({ preventScroll: true });
       setTimeout(() => box.classList.remove('fresh'), 1600);
+    }
+  }
+
+  /* ---------------------------------------------------- add a station
+     A new WB point is added after the last one of this sheet.  Every value it
+     needs is copied / worked out the same way the drawing does it, so the new
+     station behaves exactly like the ones that came from the original sheet:
+       GL      kept on the line from the previous station
+       invert  continued with the slope of the last reach
+       dia     diameter of the previous reach (DN1200 by default)
+       wall    the 30 mm default
+       length  10 m (editable — distance follows it)
+       dist    read back from the chainage, like every other row            */
+  const ADD_LEN = 10;
+  function addStation(sheetNum) {
+    const sd = A.getSheetData(sheetNum);
+    if (!sd) return;
+    const rows = sd.rows;
+    const last = rows[rows.length - 1] || {};
+    const num2 = v => window.GEOM.num(v);
+    const len = ADD_LEN;
+    const sl = (() => {                       // m of fall per m, last real reach
+      for (let k = rows.length - 1; k > 0; k--) {
+        const a = rows[k - 1], b = rows[k];
+        const la = num2(a.inv), lb = num2(b.inv), ll = num2(b.len);
+        if (la === null || lb === null || !ll) continue;
+        return (la - lb) / ll;                // inverted: the pipe falls forward
+      }
+      return 0;
+    })();
+    const newRow = {
+      gl: last.gl === undefined || last.gl === '' ? '' : last.gl,
+      inv: num2(last.inv) === null ? '' : +(num2(last.inv) - sl * len).toFixed(3),
+      len: len,
+      dia: last.dia || 'DN1200',
+      wall: last.wall === undefined ? '' : last.wall,
+      mat: last.mat || 'GRP',
+      depth: ''
+    };
+    /* if the last station had no pipe length, the new reach takes 10 m and the
+       old last row is closed with it, so the chainage keeps growing          */
+    if (num2(last.len) === null) last.len = len;
+    rows.push(newRow);
+    /* the new station number: WB-<last no + 1> */
+    const seed = A.SEED[sheetNum];
+    if (seed && seed.stations) {
+      const nos = seed.stations.map(s => s.no);
+      const lastNo = nos.length ? nos[nos.length - 1] : '0';
+      const m2 = /^(\d+)([A-Za-z]?)$/.exec(String(lastNo));
+      const nxt = m2 ? String(Number(m2[1]) + 1) : String(nos.length + 1);
+      seed.stations.push({ no: nxt });        // name only — the values live in the row
+    }
+    commit();
+    buildSidebar();
+    /* show the new row and put the cursor on its ground level */
+    const tbls = document.querySelectorAll('table.data');
+    const tb2 = tbls.length ? tbls[tbls.length - 1].querySelector('tbody') : null;
+    if (tb2) {
+      const trs = tb2.querySelectorAll('tr');
+      const tr = trs[trs.length - 1];
+      if (tr) {
+        tr.classList.add('fresh');
+        tr.scrollIntoView({ block: 'center' });
+        setTimeout(() => tr.classList.remove('fresh'), 1600);
+      }
     }
   }
 

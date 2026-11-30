@@ -81,11 +81,17 @@ The first panel on every sheet tab is **Input data — this sheet**.
 | **Mat** | pipe material (GRP, HDPE …) | |
 | **Dist** | running chainage (m) | calculated; type a new value and the *previous* length is adjusted |
 
-* **There is no “+ Row” button any more.** The sheet already carries the whole drawing, so a
-  blank row at the end would only produce an invented station with a copied level. A station
-  is added by **Paste from Excel** (a longer block than the current table: the extra lines
-  become new stations with the next WB numbers) — the ✕ buttons are gone for the same reason,
-  one stray click can no longer delete a station of the drawing.
+* **+ Add station** adds the next WB point (WB-9 after WB-8A) at the end of the sheet and
+  fills every value the drawing needs the same way the drawing does it: the ground level is
+  carried on, the invert continues the slope of the last real reach, the diameter / wall /
+  material come from the previous reach and the new length starts at 10 m (type over any of
+  them — the cover depth, the slope, the chainage row and the distance row all follow at once).
+  If the last station had no length yet, that reach is closed with the same 10 m so the
+  chainage keeps growing.
+* A station is also added by **Paste from Excel** (a longer block than the current table: the
+  extra lines become new stations with the next WB numbers). There is no ✕ on the data rows
+  (the old “+ Row” that copied a level is gone), so one stray click cannot delete a station;
+  a row only ever disappears through **Paste from Excel**, which replaces the whole table.
 * **Paste from Excel** accepts a block copied straight out of Excel/Sheets — one station per
   line, `GL  Invert  (Depth)  Length`, tab / comma / space separated, header line optional.
 * **CSV** downloads the current table (opens in Excel), so the data can be checked and archived.
