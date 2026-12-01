@@ -13,7 +13,7 @@ window.GEOM = (function () {
   const C = { black: '#000000', grey: '#808080', blue: '#0000ff' };
 
   /* the area we rebuild completely (everything else stays as in the PDF) */
-  const REGEN = [44, 44, 1002, 802];
+  const REGEN = [44, 44, 990, 802];
 
   const f3 = v => (v === null || v === undefined || v === '' || isNaN(v)) ? '' : (+v).toFixed(3);
   const f1 = v => (v === null || v === undefined || v === '' || isNaN(v)) ? '' : (+v).toFixed(1);
@@ -265,9 +265,9 @@ window.GEOM = (function () {
     /* the utility notes near ±0.000 need free columns; place the profile a
        little further in when that costs the plot almost nothing (a wide sheet
        has spare width, a tight one keeps its room)                        */
-    const wideLeft = (REGEN[2] - REGEN[0]) > 640 ? 236 : 196;
+    const wideLeft = (REGEN[2] - REGEN[0]) > 640 ? 244 : 204;
     const plotLeft = REGEN[0] + wideLeft;             // room for table titles
-    const plotRight = REGEN[2] - 20;
+    const plotRight = REGEN[2] - 16;
     const axisX = plotLeft - 30;                      // level axis
     const tblX0 = plotLeft;                           // table starts under the plot
     const tblRight = plotRight + 6;
@@ -358,10 +358,14 @@ window.GEOM = (function () {
     const diaText = diaList.length ? diaList.join(' / ') : 'DN';
 
     /* ================================================ sheet frame + caption (legend lower down) */
-    txt(REGEN[0] + 16, capY, 'PROFILE', { size: 10.5, weight: 'bold' });
-    txt(REGEN[0] + 96, capY, 'SECTION WB', { size: 8.4, color: '#444444' });
-    txt(REGEN[2] - 18, capY, 'V  1:100     H  1:' + hDenom,
+    txt(REGEN[0] + 18, capY, 'PROFILE', { size: 11.5, weight: 'bold' });
+    txt(REGEN[0] + 18 + tw('PROFILE', 11.5) + 14, capY, 'SECTION WB',
+      { size: 9, color: '#444444' });
+    txt(REGEN[2] - 18, capY, 'V 1:100   H 1:' + hDenom,
       { size: 8, align: 'right', color: '#444444' });
+    txt(REGEN[2] - 18, capY + 10, 'V = levels & pipe Ø (1 m = 10 mm paper)   H = chainage (1 m = ' +
+      (100 / hDenom * 0.1).toFixed(1) + ' mm paper)',
+      { size: 6.6, align: 'right', color: '#666666' });
 
     /* ================================================ level scale + grid
        every level is drawn as a HORIZONTAL DOTTED line across the plot (the
@@ -663,13 +667,20 @@ window.GEOM = (function () {
       /* the room between ±0.000 and the lowest thing above it in each column */
       /* the free strip that contains the ±0.000 line, and where its top is: the
          text starts 6 pt above 0.000, or lower if the band is close above    */
+      /* the best free strip of this column: the one that carries the ±0.000
+         line is preferred (that is where the note belongs); when the pipe band
+         comes too close to 0.000 the note still stays VERTICAL — it moves into
+         the nearest clear strip and the rail is masked around it.          */
       const stripAt = (xc, need) => {
-        const sp = freeSpans(xc, plotTop + 3, plotBottom - 3)
-          .filter(q => q[1] >= yZeroTop - 2 && q[0] <= yZeroTop)
+        const spans = freeSpans(xc, plotTop + 3, plotBottom - 3)
+          .filter(q => (q[1] - q[0]) >= need);
+        if (!spans.length) return null;
+        const zeroSp = spans.filter(q => q[1] >= yZeroTop - 2 && q[0] <= yZeroTop)
           .sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0];
-        if (!sp) return null;
-        const yb2 = Math.min(yZeroTop, sp[1] - 1);
-        return (yb2 - need >= sp[0] + 0.5) ? { yb: yb2, sp: sp } : null;
+        if (zeroSp) return { yb: Math.min(yZeroTop, zeroSp[1] - 1), sp: zeroSp, score: 0 };
+        const near = spans.map(q => ({ q: q, d: Math.min(Math.abs(q[1] - yZeroTop), Math.abs(q[0] - yZeroTop)) }))
+          .sort((a, b) => a.d - b.d)[0];
+        return { yb: near.q[1] - 1, sp: near.q, score: 1 + near.d / 1000 };
       };
       const need = Math.max(wName, wLev);
       /* the note keeps its two columns ON the rail when the rail is free just
@@ -678,14 +689,23 @@ window.GEOM = (function () {
          leader ties it back to its rail, so nothing is lost or overprinted. */
       let nameAt = nameCol, levAt = levCol, best = null;
       const offsets = [0, -9, 9, -18, 18, -27, 27, -36, 36, -45, 45];
+      /* the pair is tested as ONE block (name column + level column), so two
+         neighbouring notes can never be shifted into each other            */
       for (const dx of offsets) {
         const nc = nameCol + dx, lc = levCol + dx;
         if (nc - 4 < plotLeft || lc + 4 > plotRight) continue;
-        const sA = stripAt(nc, need), sB = stripAt(lc, need);
-        if (!sA || !sB) continue;
-        const pen = Math.min(Math.abs(dx), 3);
-        if (!best || pen < best.pen) best = { dx: dx, yb: Math.min(sA.yb, sB.yb), pen: pen };
-        if (dx === 0) break;
+        /* first just above ±0.000 (where the note belongs); when the main pipe
+           is too close to zero, the pair hangs UNDER the zero line instead —
+           exactly how the source drawing writes these labels                */
+        const starts = [yZeroTop];
+        for (let yb = yZeroTop + need + 8; yb < plotBottom - 4; yb += 2) starts.push(yb);
+        for (let k = 0; k < starts.length; k++) {
+          const yb = starts[k];
+          if (blocked(nc - 4, yb - need, lc + 4, yb)) continue;
+          const pen = Math.min(Math.abs(dx), 24) / 12 + k * 0.9;
+          if (!best || pen < best.pen) best = { dx: dx, yb: yb, pen: pen };
+          break;                                   // closest to ±0.000 wins
+        }
       }
       let drawn = false;
       if (best) {
@@ -711,16 +731,22 @@ window.GEOM = (function () {
 
       /* no room on the rail: write it flat on a free row under the profile  */
       if (!drawn) {
-        const str = [nm, piTxt, glTxt].filter(Boolean).join('   ');
-        const w = tw(str, 6.8);
-        for (const ry of [plotBottom - 5, plotBottom - 13, plotBottom - 21]) {
+        /* the same two columns as a vertical note, laid on its side under the
+           profile: name, then PI and GL — never one squeezed line           */
+        const SZF = 6.8;
+        const wA = tw(nm, SZF), wB = tw([piTxt, glTxt].filter(Boolean).join('  '), SZF);
+        const hgt = Math.max(wA, wB);
+        const w = wA + wB + 16;
+        for (const ry of [plotBottom - 8, plotBottom - 16, plotBottom - 24, plotBottom - 32]) {
           let bx = x + 3;
           if (bx + w > plotRight - 2) bx = x - w - 3;
           if (bx < plotLeft + 2) bx = plotLeft + 2;
-          if (hits([bx - 1, ry - 7.5, bx + w + 1, ry + 1.5])) continue;
-          reserve([bx - 1, ry - 7.5, bx + w + 1, ry + 1.5]);
-          LINE('line', x, plotBottom - 1, bx + (bx > x ? 0 : w), ry - 7.5);
-          txt(bx, ry, str, { size: 6.8, color: '#1c1c1c', weight: 'bold' });
+          if (hits([bx - 1, ry - hgt - 1.5, bx + w + 1, ry + 1.5])) continue;
+          reserve([bx - 1, ry - hgt - 1.5, bx + w + 1, ry + 1.5]);
+          LINE('line', x, plotBottom - 1, bx + (bx > x ? 0 : w), ry - hgt - 1.5);
+          txt(bx, ry, nm, { size: SZF, color: '#1c1c1c', weight: 'bold' });
+          txt(bx + wA + 9, ry, [piTxt, glTxt].filter(Boolean).join('  '),
+            { size: SZF, color: '#1c1c1c' });
           drawn = true;
           break;
         }
