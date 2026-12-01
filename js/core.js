@@ -24,6 +24,7 @@ window.APP = (function () {
     lead:     { color: '#333333', width: 0.4,  dash: [1.0, 1.8] },   // utility leader
     dotm:     { color: '#3a3a3a', width: 0.7,  dash: [1.6, 1.6] },   // utility rail (dotted)
     white: { color: '#ffffff', width: 0.5 },   // mask: hides a rail behind text
+    solid: { color: '#1a1a1a', width: 0.6 },   // filled arrow heads / solid marks
     red:   { color: '#e00000', width: 1.15 },  // pipe + invert band
     blue:  { color: '#0000ff', width: 0.9 }
   };

@@ -61,7 +61,7 @@ window.RENDER = (function () {
       });
       if (!d) return;
       /* a mask pen is a filled white patch (hides whatever is under it) */
-      const filled = penName === 'white';
+      const filled = (penName === 'white' || penName === 'solid');
       const p = el('path', { d: d, fill: filled ? pst.color : 'none',
         stroke: filled ? 'none' : pst.color, 'stroke-width': pst.width,
         'stroke-linejoin': 'round' });

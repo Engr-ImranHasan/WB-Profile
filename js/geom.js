@@ -289,7 +289,7 @@ window.GEOM = (function () {
     const tickList = ticks.slice();
     /* keep the station names off the profile: the top strip of the plot is
        reserved before anything else is placed                              */
-    reserve([plotLeft - 4, nameY - 28, plotRight + 4, nameY + 2]);
+    reserve([plotLeft - 4, nameY - 34, plotRight + 4, nameY + 2]);
     /* the value table keeps its place at the bottom of the sheet (like the
        original drawing); the profile is then centred in the band above it so
        the sheet never looks top-heavy                                       */
@@ -298,7 +298,16 @@ window.GEOM = (function () {
     const slack = (tTop - 18) - bandTop - plotH;
     if (slack > 60) plotTop = bandTop + Math.min(Math.round(slack * 0.40), 120);
     if (plotTop + plotH > tTop - 16) plotTop = Math.max(bandTop, tTop - 16 - plotH);
-    capY = plotTop - 34; callY = plotTop - 21; nameY = plotTop - 10;
+    /* the caption row has to stay clear of the vertical station names, so it
+       moves up by whatever room the sheet actually has                       */
+    const headRoom = plotTop - REGEN[1];
+    const capGap = headRoom > 60 ? 46 : headRoom > 46 ? 38 : 30;
+    capY = plotTop - capGap; nameY = plotTop - 10;
+    /* the station names stand VERTICALLY above their own mast (declared here,
+       AFTER the plot has found its final place on the sheet)                 */
+    const NAME_SZ = 6.6;                              // station name size
+    const nameBot = plotTop - 4;                      // bottom of the name run
+    reserve([plotLeft - 4, nameBot - 46, plotRight + 4, nameBot + 1]);
     const tBot = tTop + tTotal;
     const matRow = tBot + 15;                         // extra "Material" line
     const chY = tBot + 30;                            // chainage row (clear of the rule)
@@ -452,7 +461,7 @@ window.GEOM = (function () {
         const crownY = invY - bandPt;           // crown = top edge
         /* two stations a couple of metres apart would print their PI on top of
            each other, so the closer one takes the lower half of the band     */
-        if (x - prevTagX < 11) tagFlip = 1 - tagFlip; else tagFlip = 0;
+        if (x - prevTagX < 12) tagFlip = (tagFlip + 1) % 4; else tagFlip = 0;
         prevTagX = x;
         /* the WB point: one dotted vertical line through the pipe            */
         LINE('dotm', x, crownY, x, invY);
@@ -460,8 +469,15 @@ window.GEOM = (function () {
            (a clear gap, nothing written on top of the dotted line)           */
         const s2 = 'PI=' + f3(inv);
         const sz = 6.6, wv = tw(s2, sz);
-        const tx = x - 3.6;
-        const yMid = tagFlip ? (invY - 1.5) : (crownY + bandPt * 0.5 + wv / 2);
+        /* its own column: left of the line, then right of it, then one step
+           further out — never two labels in the same column                  */
+        const side = tagFlip % 2;                 // 0 = left, 1 = right
+        const step = Math.floor(tagFlip / 2);
+        const tx = side === 0 ? (x - 3.6 - step * 5.4) : (x + 1.6 + step * 5.4);
+        const yMid = tagFlip === 0 ? (crownY + bandPt * 0.5 + wv / 2)
+          : tagFlip === 1 ? (invY - 1.5)
+          : tagFlip === 2 ? (crownY + wv + 1.5)
+          : (invY - bandPt * 0.35);
         txt(tx, yMid, s2, { size: sz, rot: -90, align: 'left', color: '#8a0000' });
         reserve([tx - 6, crownY - 2, x + 2, invY + 2]);
       });
@@ -524,6 +540,7 @@ window.GEOM = (function () {
     const zeroY = yFor(0);                 // the ±0.000 level of the sheet
     const obstacles = [];                  // rings / notes the masts must dodge
     const noteBoxes = [];                  // utility notes already written
+    const railXs = [];                     // chainage of every crossing
     const pipes = items.filter(it => it.u.type !== 'label')
       .sort((a, b) => diaMM(b.u.dia || b.u.text, 300) - diaMM(a.u.dia || a.u.text, 300));
 
@@ -575,6 +592,7 @@ window.GEOM = (function () {
        search below shifts the crowded ones sideways                     */
     const horizontal = pipes.length >= 3 && minGap < 7;
     const rails = [];                        // drawn once the notes are placed
+    const notePlans = [];                     // note blocks, drawn after every rail
     pipes.forEach(it => {
       const u = it.u, x = it.x, sy = it.sy, R = it.R, useLvl = it.useLvl;
       const glYv = it.glY;
@@ -598,190 +616,143 @@ window.GEOM = (function () {
          under the note instead of running behind the lettering              */
       let railGap = null;      // [yTop, yBottom] of the lettering, kept free of dots
 
-      /* what is NOT free along a column: the main pipe band, other rings,
-         invert tags and the station names at the top                       */
+      railXs.push(x);
+      /* THE NOTE — one block per utility, written HORIZONTALLY, straight under
+         the end of its own dotted rail:
+             <name>                  line 1  (bold)
+             PI=<inv>   GL=<gl>      line 2  (side by side)
+         so the dotted line comes down to ±0.000 and the name sits immediately
+         below its end: the name can only belong to that line.  Crowded
+         stations simply take a lower row — the block stays centred on its own
+         rail, never between two of them.                                   */
+      const SZ = 6.2;                          // name
+      const SZV = 5.8;                         // PI / GL
+      const lead = 8.0;                        // baseline-to-baseline
+      const wName = tw(nm, SZ);
+      const two = [piTxt, glTxt].filter(Boolean).join('   ');
+      const wTwo = tw(two, SZV);
+      const colW = Math.max(wName, wTwo);
+      const yL1 = zeroY + 8;                   // name baseline, just under 0.000
+      /* what is NOT free under ±0.000: the main pipe band, invert tags, other
+         rings / notes.  The dotted rails END on ±0.000, so they never run
+         through a note any more — nothing to dodge there.                  */
       const blocked = (xa, ya, xb, yb) => {
         if (ya > yb) { const t2 = ya; ya = yb; yb = t2; }
         for (let i = 0; i < rows.length; i++) {
           const iv = num(rows[i].inv);
           if (iv === null) continue;
-          const a = yFor(iv), b = a - sizeOf(rows[i].dia, 1200, rows[i].wall);
+          const a2 = yFor(iv), b2 = a2 - sizeOf(rows[i].dia, 1200, rows[i].wall);
           const xi = cols[i];
           const xj = (cols[i + 1] !== undefined) ? cols[i + 1] : xi + 60;
           if (xb < xi - 2 || xa > xj + 2) continue;
-          if (yb > Math.min(a, b) - 3 && ya < Math.max(a, b) + 3) return true;
+          if (yb > Math.min(a2, b2) - 3 && ya < Math.max(a2, b2) + 3) return 'band';
         }
-        for (const q of pipes) {
-          if (q === it) continue;
-          if (xb < q.x - q.R - 3 || xa > q.x + q.R + 3) continue;
-          if (yb > q.sy - q.R - 3 && ya < q.sy + q.R + 3) return true;
-        }
-        for (const b of tagBoxes) {
-          if (xb < b[0] - 1 || xa > b[2] + 1) continue;
-          if (yb > b[1] - 1 && ya < b[3] + 1) return true;
-        }
-        for (const b of noteBoxes) {
-          if (xb < b[0] - 6 || xa > b[2] + 6) continue;
-          if (yb > b[1] - 3 && ya < b[3] + 3) return true;
-        }
-        return false;
-      };
-      /* why a column is not free: 'band' (the main pipe / invert tag),
-         'ring' (another utility section) or 'note' (already written text)   */
-      const blockedBy = (xa, ya, xb, yb) => {
-        if (ya > yb) { const t2 = ya; ya = yb; yb = t2; }
-        for (let i = 0; i < rows.length; i++) {
-          const iv = num(rows[i].inv);
-          if (iv === null) continue;
-          const a = yFor(iv), b = a - sizeOf(rows[i].dia, 1200, rows[i].wall);
-          const xi = cols[i];
-          const xj = (cols[i + 1] !== undefined) ? cols[i + 1] : xi + 60;
-          if (xb < xi - 2 || xa > xj + 2) continue;
-          if (yb > Math.min(a, b) - 3 && ya < Math.max(a, b) + 3) return 'band';
-        }
-        for (const b of tagBoxes) {
-          if (xb < b[0] - 1 || xa > b[2] + 1) continue;
-          if (yb > b[1] - 1 && ya < b[3] + 1) return 'band';
+        for (const bb of tagBoxes) {
+          if (xb < bb[0] - 1 || xa > bb[2] + 1) continue;
+          if (yb > bb[1] - 1 && ya < bb[3] + 1) return 'band';
         }
         for (const q of pipes) {
           if (q === it) continue;
           if (xb < q.x - q.R - 3 || xa > q.x + q.R + 3) continue;
           if (yb > q.sy - q.R - 3 && ya < q.sy + q.R + 3) return 'ring';
         }
-        for (const b of noteBoxes) {
-          if (xb < b[0] - 6 || xa > b[2] + 6) continue;   // clear air between notes
-          if (yb > b[1] - 3 && ya < b[3] + 3) return 'note';
+        for (const bb of noteBoxes) {
+          if (xb < bb[0] - 4 || xa > bb[2] + 4) continue;
+          if (yb > bb[1] - 2.5 && ya < bb[3] + 2.5) return 'note';
         }
         return null;
       };
-      const freeSpans = (xc, ya, yb) => {
-        const out = [];
-        let startY = ya;
-        const step = 1.5;
-        for (let yy = ya; yy <= yb + 1e-6; yy += step) {
-          if (blocked(xc - 2, yy - step, xc + 2, yy)) {
-            if (yy - step - startY > 5) out.push([startY, yy - step, blockedBy(xc - 2, yy - step, xc + 2, yy)]);
-            startY = yy;
-          }
-        }
-        if (yb - startY > 5) out.push([startY, yb, null]);
-        return out;
-      };
-      /* TWO vertical columns side by side on the rail, both starting a little
-         above the ±0.000 line:  the name (left) and PI + GL (right).  That is
-         the pairing the drawing needs, and it keeps every line short enough to
-         sit in the clear band between 0.000 and the pipe band.             */
-      const SZ = 6.5;
-      const yZeroTop = yFor(0) - 6;                  // just above the zero line
-      const nameCol = x - 7.6;
-      const levCol = x + 4.4;
-      const wName = tw(nm, SZ);
-      const levStr = [piTxt, glTxt].filter(Boolean).join('   ') || piTxt || '';
-      const wLev = tw(levStr, SZ);
-      /* the room between ±0.000 and the lowest thing above it in each column */
-      /* the free strip that contains the ±0.000 line, and where its top is: the
-         text starts 6 pt above 0.000, or lower if the band is close above    */
-      /* the best free strip of this column: the one that carries the ±0.000
-         line is preferred (that is where the note belongs); when the pipe band
-         comes too close to 0.000 the note still stays VERTICAL — it moves into
-         the nearest clear strip and the rail is masked around it.          */
-      const stripAt = (xc, need) => {
-        const spans = freeSpans(xc, plotTop + 3, plotBottom - 3)
-          .filter(q => (q[1] - q[0]) >= need);
-        if (!spans.length) return null;
-        const zeroSp = spans.filter(q => q[1] >= yZeroTop - 2 && q[0] <= yZeroTop)
-          .sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0];
-        if (zeroSp) return { yb: Math.min(yZeroTop, zeroSp[1] - 1), sp: zeroSp, score: 0 };
-        const near = spans.map(q => ({ q: q, d: Math.min(Math.abs(q[1] - yZeroTop), Math.abs(q[0] - yZeroTop)) }))
-          .sort((a, b) => a.d - b.d)[0];
-        return { yb: near.q[1] - 1, sp: near.q, score: 1 + near.d / 1000 };
-      };
-      const need = Math.max(wName, wLev);
-      /* the note keeps its two columns ON the rail when the rail is free just
-         above ±0.000.  If a big section (a Ø1800, say) sits there, the pair of
-         columns is shifted sideways — only for its own length — and a short
-         leader ties it back to its rail, so nothing is lost or overprinted. */
-      let nameAt = nameCol, levAt = levCol, best = null;
-      let why = null;
-      const offsets = [0, 26, -26, 52, -52, 78, -78, 104, -104, 130, -130];
-      /* the pair is tested as ONE block (name column + level column), so two
-         neighbouring notes can never be shifted into each other            */
-      for (const dx of offsets) {
-        const nc = nameCol + dx, lc = levCol + dx;
-        if (nc - 4 < plotLeft || lc + 4 > plotRight) continue;
-        /* first just above ±0.000 (where the note belongs); when the main pipe
-           is too close to zero, the pair hangs UNDER the zero line instead —
-           exactly how the source drawing writes these labels                */
-        /* the note lives UNDER the ±0.000 line: name in the first column and
-           PI / GL in the second, both reading upwards from just below zero, so
-           the dotted rails down to 0.000 stay perfectly visible above it.  */
-        const startY = zeroY + 7 + need;           // whole note below ±0.000
-        for (let k = 0; k < 4; k++) {
-          const yb = startY + k * (need + 7);
-          if (yb + 2 > notesY - 6) break;           // clear of the legend box
-          why = blockedBy(nc - 5, yb - need, lc + 5, yb);
-          if (why && why !== 'note') continue;
-          if (blocked(nc - 5, yb - need, lc + 5, yb)) continue;
-          if (lc + 5 > plotRight || nc - 5 < plotLeft) continue;
-          /* no other rail may run through the pair of columns               */
-          const railIn = pipes.some(q => q !== it &&
-            (q.x > nc - 6 && q.x < lc + 6) &&
-            (q.sy + q.R > yb - need - 2) && (q.sy - q.R < yb + 2));
-          if (railIn) continue;
-          const pen = Math.min(Math.abs(dx), 24) / 12;
-          if (!best || pen < best.pen) best = { dx: dx, yb: yb, pen: pen };
+      let best = null;
+      for (let row = 0; row < 26 && !best; row++) {
+        const y1 = yL1 + row * lead;
+        if (y1 + lead > notesY - 4) break;                  // clear of the legend
+        /* ALWAYS straight under its own rail — only the ROW changes, never the
+           column, so the note needs no leader and cannot be misread        */
+        for (const dx of [0]) {
+          let cx = x + dx;
+          /* keep the block on the sheet; a stack next to the axis is pushed
+             in and the shift stays tiny                                        */
+          /* the note may use the whole drawn box of the sheet (not just the
+             plot width), so a rail close to the right edge keeps its own
+             column; nothing is ever pushed off the paper                    */
+          const l0 = plotLeft - 10 + colW / 2, r0 = REGEN[2] - 4 - colW / 2;
+          if (l0 > r0) cx = (plotLeft + plotRight) / 2;
+          else cx = Math.min(Math.max(cx, l0), r0);
+          if (blocked(cx - colW / 2 - 2, y1 - SZ, cx + colW / 2 + 2, y1 + lead + 1)) continue;
+          best = { cx: cx, y1: y1 };
           break;
         }
       }
-      let drawn = false;
-      /* a sheet with a single crossing (or two) is never crowded: if the column
-         search found nothing free, write that one note anyway under ±0.000 so
-         the information is never lost                                          */
-      if (!best && pipes.length <= 2) {
-        best = { dx: 0, yb: zeroY + 7 + need, pen: 99 };
+      /* last resort (a very crowded sheet): the note is never dropped — it
+         takes the first free row wherever it lands                          */
+      if (!best) {
+        for (let row = 0; row < 26 && !best; row++) {
+          const y1 = yL1 + row * lead;
+          if (y1 + lead > notesY - 4) break;
+          const cx = Math.min(Math.max(x, plotLeft - 10 + colW / 2), REGEN[2] - 4 - colW / 2);
+          if (blocked(cx - colW / 2 - 2, y1 - SZ, cx + colW / 2 + 2, y1 + lead + 1) === 'band') continue;
+          best = { cx: cx, y1: y1 };
+        }
       }
-
       if (best) {
-        nameAt = nameCol + best.dx; levAt = levCol + best.dx;
-        const yb = best.yb;
-        txt(nameAt, yb, nm, { size: SZ, rot: -90, align: 'left', color: '#1c1c1c', weight: 'bold' });
-        txt(levAt, yb, levStr, { size: SZ, rot: -90, align: 'left', color: '#1c1c1c' });
-        railGap = [yb - Math.max(wName, wLev) - 4, yb + 9];   // clear of the letters
-        /* the black station line steps aside for the same strip             */
-        const noteW = Math.max(wName, wLev);
-        const noteBox = [nameAt - 4, yb - noteW - 1, levAt + 4, yb + 1];
+        const cx = best.cx, y1 = best.y1;
+        const m0 = cx - colW / 2 - 1.2, m1 = cx + colW / 2 + 1.2;
+        const mT = y1 - SZ - 0.8, mB = y1 + lead + 1.2;
+        const noteBox = [Math.min(m0, x) - 1, mT, Math.max(m1, x) + 1, mB];
         obstacles.push(noteBox);
         noteBoxes.push(noteBox);
-        /* a short leader when the note had to leave its own rail            */
-        if (Math.abs(best.dx) > 2) {
-          const yLead = Math.min(railGap[1] + 2, plotBottom - 2);
-          LINE('lead', x, yLead, (best.dx < 0 ? levAt + 3 : nameAt - 3), yLead);
-        }
-        it.noteAt = [nameAt, levAt, railGap[0], railGap[1]];
-        drawn = true;
+        it.noteAt = noteBox;
+        /* every rail of the sheet is drawn FIRST (below), then the notes with
+           their white masks — so no dotted line is ever seen running through
+           a name, and the rail that stops at a note visibly belongs to it  */
+        notePlans.push({ x: x, cx: cx, y1: y1, top: mT, bot: mB, l: m0, r: m1,
+          nm: nm, two: two, sz: SZ, szv: SZV, lead: lead,
+          rTop: Math.min(it.glY !== null ? it.glY : plotTop, it.sy - R - 1),
+          /* a note below the first row starts its own piece of rail under the
+             note above it in the same column                                 */
+          stacked: best.row > 0, staY: best.row > 0 ? (y1 - lead + 1.2) : null });
+        railGap = null;
       }
-      /* remember the rail: ground level → the pipe → ±0.000, with a gap where
-         the note is written so no dotted line ever crosses the lettering   */
-      rails.push({ x: x, top: Math.min(glYv, sy - R), bottom: Math.max(sy + R, zeroY + 2),
-        gap: railGap });
+    });
 
-      /* nothing free near the rail: write the note in three short VERTICAL
-         columns (name / PI / GL) just under the ±0.000 line — a short string
-         always fits where a long one cannot                              */
-      if (!drawn) {
-        const s3 = 6.4;
-        const strs = [nm, piTxt, glTxt].filter(Boolean);
-        const need3 = Math.max.apply(null, strs.map(q => tw(q, s3)));
-        const yb3 = zeroY + 6 + need3;
-        if (yb3 < tTop - 6) {
-          const xs3 = [x - 9.5, x + 2.5, x + 14.5];
-          strs.forEach((q, k) => txt(xs3[k], yb3, q, { size: s3, rot: -90, align: 'left',
-            color: '#1c1c1c', weight: k === 0 ? 'bold' : 'normal' }));
-          /* a short leader from the rail down to the little block */
-          LINE('lead', x, yFor(0) + 2, x, yb3 - need3 - 2);
-          it.noteAt = [xs3[0], xs3[2], yb3 - need3, yb3];
-          drawn = true;
-        }
+    /* ---- every dotted rail: utility pipe → ±0.000, and on down into its own
+       note, so one unbroken dotted line joins the pipe to its name          */
+    pipes.forEach(it => {
+      const plan = notePlans.filter(q => q.x === it.x && q.nm === it.__planNm)[0];
+      const yTop = Math.min(it.glY !== null ? it.glY : plotTop, it.sy - it.R - 1);
+      if (yTop < zeroY - 1) LINE('dotm', it.x, yTop, it.x, zeroY);
+    });
+    notePlans.forEach(q => {
+      /* the rail is continuous: pipe → ±0.000 → its own note.  Where a note of
+         the same column sits in between, the mask of that note breaks it, and
+         a short solid arrow-head points down into the name that follows — so
+         every name has its own dotted line coming INTO it from above        */
+      const yEnd = q.top - 3.4;                     // stop clear of the lettering
+      const ySta = (q.stacked && q.staY !== null) ? q.staY : zeroY;
+      if (yEnd > ySta + 0.8) LINE('dotm', q.x, ySta, q.x, yEnd);
+      /* the head lands on the note itself: if the note had to be nudged in off
+         the sheet edge the rail makes a short horizontal step across, so the
+         dotted line always finishes on the name it belongs to              */
+      const hx = Math.min(Math.max(q.x, q.l + 2.5), q.r - 2.5);
+      if (Math.abs(hx - q.x) > 0.6) LINE('line', q.x, yEnd, hx, yEnd);
+      POLY('solid', [[hx, q.top - 1.0], [hx - 1.5, yEnd], [hx + 1.5, yEnd]], true);
+    });
+    /* ---- then the notes themselves, each on a white mask so neither a
+       level ruling nor another utility's rail runs through the lettering   */
+    notePlans.forEach(q => {
+      POLY('white', [[q.l, q.top], [q.r, q.top], [q.r, q.bot], [q.l, q.bot]], true);
+      txt(q.cx, q.y1, q.nm, { size: q.sz, align: 'center', color: '#1c1c1c', weight: 'bold' });
+      if (q.two) txt(q.cx, q.y1 + q.lead, q.two, { size: q.szv, align: 'center', color: '#2a2a2a' });
+    });
+
+    /* the dotted rails (drawn now so they can stop under their own note) */
+    rails.forEach(r => {
+      if (r.gap) {
+        const g0 = r.gap[0], g1 = r.gap[1];            // top / bottom of the note
+        if (r.top < g0 - 2) LINE('dotm', r.x, r.top, r.x, g0 - 2);   // upper piece
+        if (g1 + 2 < r.bottom - 8) LINE('dotm', r.x, g1 + 2, r.x, r.bottom); // zero piece
+      } else if (r.top < r.bottom) {
+        LINE('dotm', r.x, r.top, r.x, r.bottom);
       }
     });
 
@@ -798,12 +769,16 @@ window.GEOM = (function () {
 
     /* air valves / washouts / bridge names above the masts */
     callouts.forEach(c => {
-      /* call-outs sit one row above the station names, on their own mast */
+      /* call-outs sit above the (vertical) station names, on their own mast */
       const w = tw(c.text, 7.8) + 6;
       const left = Math.min(Math.max(c.x - w / 2, plotLeft), plotRight - w);
-      reserve([left, callY - 8, left + w, callY + 2]);
-      txt(left + w / 2, callY, c.text, { size: 7.8, align: 'center', weight: 'bold' });
-      LINE('line', c.x, callY + 3, c.x, plotTop - 1);
+      let cy = nameBot - 52;
+      /* the scale read-out lives in the top-right corner: a call-out that would
+         land on it moves one row up instead of running through it           */
+      if (left + w > REGEN[2] - 250 && Math.abs(cy - capY) < 16) cy = capY - 14;
+      reserve([left, cy - 8, left + w, cy + 2]);
+      txt(left + w / 2, cy, c.text, { size: 7.8, align: 'center', weight: 'bold' });
+      LINE('line', c.x, cy + 3, c.x, nameBot - 44 - 1);
     });
 
     /* ================================================ station masts + names */
@@ -845,25 +820,22 @@ window.GEOM = (function () {
       });
     }
     {
-      const SZN = 7.8;
-      /* three name rows: stations a couple of metres apart (WB-2 → WB-3 is
-         2.5 m) are written on the next row up instead of on top of each other */
-      const rowsY = [nameY, nameY - 9.5, nameY - 19];
-      const lastRight = [-1e9, -1e9, -1e9];
+      /* the station names stand VERTICALLY, read bottom -> top, on their own
+         mast: the bottom of the run starts just above the mast top, and the
+         lettering lives entirely in the strip above the plot — so a narrow
+         reach (WB-2 → WB-3 is 2.5 m) can never push one name onto another  */
+      const GAP = 2.6;                       // clearance above the mast top
+      let lowest = nameBot - GAP;            // furthest down any name may start
       rows.forEach((r, i) => {
         const x = cols[i];
         const label = 'WB-' + stNo(i);
-        const w = tw(label, SZN);
-        for (let rw = 0; rw < rowsY.length; rw++) {
-          const bx = Math.min(Math.max(x - w / 2, plotLeft), plotRight - w);
-          if (bx < lastRight[rw] + 4) continue;
-          if (bx + w > plotRight) return;            // no room: leave it off
-          txt(bx, rowsY[rw], label, { size: SZN, weight: 'bold' });
-          LINE('line', x, rowsY[rw] + 2, x, plotTop - 1);  // leader down to the mast
-          lastRight[rw] = bx + w;
-          return;
-        }
+        const w = tw(label, NAME_SZ);
+        txt(x, nameBot - GAP, label,
+          { size: NAME_SZ, rot: -90, align: 'left', weight: 'bold' });
+        if (nameBot - GAP - w < lowest) lowest = nameBot - GAP - w;
       });
+      /* nothing else may be written in the strip the names occupy */
+      reserve([plotLeft - 4, lowest - 3, plotRight + 4, nameBot + 1]);
     }
 
 

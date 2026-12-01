@@ -15,13 +15,18 @@ checkbox is gone); the original sheet stays underneath for reference only.
 drawn from the same 28.35 pt/m, so a DN1200 + 30 mm wall (1.260 m outside) is 35.7 pt thick,
 exactly as thick as 1.260 m of level. Utilities are drawn section-true as well, each with a
 dotted rail from the ground level down through its invert to the ±0.000 line. Its note is
-written **vertically along the rail, in two lines**: the **name** first (bottom), then
-**`PI=<invert>   GL=<ground level over the pipe>`** on the line above it. The rail is
-**masked behind the lettering**, so no dotted line ever runs through the text. A utility's
+written **horizontally, just under the ±0.000 line, in two stacked lines** — the **name**
+(bold, 6.2 pt) and below it `PI=<invert>   GL=<ground level over the pipe>` (5.8 pt). The
+dotted rail comes down from the utility pipe, crosses ±0.000 and **ends on its own note
+with a small solid arrow-head**, so the name is unmistakably the one that belongs to that
+line; a crowded station simply takes a lower row. The lettering sits on a white mask, so no
+dotted line ever runs through it. A utility's
 **wall is never used** — only its diameter (PI ⇄ GL: `GL = PI + Ø`, `PI = GL − Ø`). Every station also carries a **black vertical line straight down to ±0.000**
 (the station line of a profile: it ties the ground level, the invert and the chainage of
 that WB together; it steps aside for a utility section or its note and carries on below).
 Every station of the main pipe carries a **dotted vertical line at its own WB point** (WB-1, WB-2 …),
+and its **name is written vertically above its own mast** (WB-1, WB-2, WB-8A …), read
+bottom → top, so the narrowest reach never pushes one name onto another;
 with the invert written vertically inside the pipe (`PI=3.149`) on that same line — the pipe
 takes its slope from those points, and the chainage row of the table sits on the same columns.
 Level rulings are horizontal dotted lines.

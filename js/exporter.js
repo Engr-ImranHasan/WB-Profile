@@ -164,7 +164,7 @@ window.EXPORTER = (function () {
         Object.keys(geo.gen.draw).forEach(pen => {
           const pst = A.PENS[pen] || A.PENS.frame;
           const rgb = hex2rgb(pst.color);
-          const isMask = pen === 'white';        // a filled patch, not a line
+          const isMask = (pen === 'white' || pen === 'solid');   // a filled patch
           if (isMask) { pdf.setFillColor(rgb[0], rgb[1], rgb[2]); }
           pdf.setDrawColor(rgb[0], rgb[1], rgb[2]);
           pdf.setLineWidth(pst.width);
