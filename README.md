@@ -128,6 +128,11 @@ The first panel on every sheet tab is **Input data — this sheet**.
   1 m = 28.35 pt) — so DN1200 with a 30 mm wall is 1.26 m = 35.7 pt thick and DN300 is
   0.36 m = 10.2 pt thick. **Wall** is a per-row column (blank = 30 mm) and the same wall
   is used for the utility circles.
+* **The chainage is drawn to its own scale.** Every reach keeps its real length on
+  paper: `x = chainage × (pt per metre)`, with the same factor for the whole sheet — a 2.5 m
+  reach is a quarter of a 10 m reach, so the Distance row, the station columns and the pipe
+  slopes all carry the exact distances of the data. The horizontal scale of each sheet is
+  printed on it (`V 1:100  H 1:9`), and a small line under it says what the two numbers mean.
 * **Drawing data = rev. 3** (drawings DC101D-05-01 / -02): the station and utility
   tables of sheets 1 and 2 were re-read from the current issue — sheet 1 utility levels
   (5.309 / 4.898 / 5.446 / 5.357 / 5.263 / 5.422 / 4.944 / 5.354 m) and sheet 2
